@@ -387,6 +387,9 @@ def test_status_shows_the_automatic_thank_you_read_only(home):
     (d / "talent_pool.csv").write_text('date,email,name,role\n"2026-11-24","b@x.com","Bea","vibe-coder"\n')
     ar = ea.get_email_assistant("jobs")["auto_reply"]
     assert ar["enabled"] and ar["sent_total"] == 2 and ar["sent_today"] == 1
+    (d / "state.json").write_text(json.dumps({"auto_replied": {"a@x.com": 1, "b@x.com": int(time.time())},
+                                              "counts": {"outcome": {"auto-replied": 1}}}))
+    assert ea.get_email_assistant("jobs")["auto_reply"]["sent_total"] == 1  # a@ was answered by hand: no automatic reply
     assert ar["talent_pool"] == [{"date": "2026-11-24", "name": "Bea", "email": "b@x.com", "role": "vibe-coder"}]
     assert ar["texts"] == {"en": "Hey {name}"} and "skip" not in ar  # the skip list stays on the server
     assert ea.get_email_assistant()["auto_reply"] is None  # mailboxes without it show nothing
@@ -415,4 +418,4 @@ def test_task_age_limit_and_prefix_survive_a_save(home):
 
 
 def test_saving_the_page_keeps_invoice_reading_on():
-    assert "invoices" in ea.LOCKED_KEYS
+    assert "invoices" in ea.LOCKED_KEYS and "inbox_first" in ea.LOCKED_KEYS

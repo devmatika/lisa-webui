@@ -209,7 +209,7 @@
           <label class="ea-switch"><input type="checkbox" data-f="draft" ${c.draft === false ? '' : 'checked'}>
             Write reply drafts for these emails <small>(off = Lisa only sorts and lists them)</small></label>
           <label class="ea-switch"><input type="checkbox" data-f="folder" ${c.folder ? 'checked' : ''}>
-            Move these emails to a folder under “Lisa” <small>(visible in every mail app and webmail; off = they stay in the Inbox)</small></label>
+            Move these emails to a folder under “Lisa” <small>(off = they stay in the Inbox, recommended. Replies, emails that need an answer and urgent emails stay in the Inbox anyway, unless your admin changed that)</small></label>
           <label>Folder name <small>— Lisa / …, letters without umlauts</small><input data-f="folder_name" value="${esc(c.folder_name || '')}" placeholder="${esc(name.charAt(0).toUpperCase() + name.slice(1))}" style="max-width:260px"></label>
           <div class="ea-grid2">${FIELDS.slice(0, BASIC).map((fd) => fieldInput(fd, c)).join('')}</div>
           <details class="ea-more" ${more ? 'open' : ''}><summary>More options</summary>
@@ -318,9 +318,10 @@
         ${tile(total, 'emails sorted', 'Every email Lisa looked at')}
         ${tile(o['draft'], 'drafts written', 'Reply drafts in your Drafts folder')}
         ${tile(o['auto-replied'], 'answered automatically', 'Sent with the approved automatic reply')}
+        ${tile(o['no reply needed'], 'no reply needed', 'Read and sorted, nothing to answer')}
         ${tile(o['needs you'], 'left to you', 'Since setup: needed a reply, but Lisa wrote no draft. What is open now is listed below.')}
         ${tile(o['newsletter / automatic'], 'newsletters & automatic', 'Newsletters, notifications, marketing')}
-        ${tile(s.tasks_total, 'ClickUp tasks', 'Tasks Lisa created for important emails')}
+        ${tile(s.tasks_total, 'ClickUp tasks created', 'Since setup, including tasks closed or deleted later')}
       </div>
       ${cat.length ? `<div class="ea-cats">${cat.map(([k, n]) => `<div class="ea-catrow"><span>${esc(name(k))}</span>
         <span class="ea-bar"><i style="width:${Math.max(4, Math.round(100 * n / max))}%"></i></span><b>${esc(n)}</b></div>`).join('')}</div>` : ''}
@@ -356,7 +357,7 @@
     const ok = cron && cron.last_status === 'ok';
     const state = paused ? ['Paused', ''] : !cron ? ['Not started yet', ''] : cron.enabled ? ['Running', 'is-on'] : ['Stopped', ''];
     const tile = (n, label, hint) => `<div title="${esc(hint)}"><b>${esc(n)}</b><span>${esc(label)}</span></div>`;
-    const sentNote = m.sent ? `Of the drafts you sent: ${esc(m.unchanged)} unchanged · ${esc(m.edited)} edited · ${esc(m.rewritten)} rewritten` : '';
+    const sentNote = m.sent ? `Of the ${esc(m.sent)} emails with a draft that you answered: ${esc(m.unchanged)} (almost) as drafted · ${esc(m.edited)} edited · ${esc(m.rewritten)} written yourself` : '';
     return `<div class="ea-card ea-auto ${state[1]}">
       <div class="ea-auto-head"><span class="ea-dot" aria-hidden="true"></span><strong>Lisa on this mailbox</strong>
         <span class="ea-pill ${state[1]}">${esc(state[0])}</span>
@@ -364,15 +365,15 @@
           title="${paused ? 'Lisa reads this mailbox again' : 'Emergency stop: Lisa stops reading this mailbox immediately'}">${paused ? '▶ Resume' : '⏸ Pause'}</button></div>
       <dl class="ea-facts">
         <div><dt>Checks mail</dt><dd>${cron ? esc(cronHuman(cron.schedule, s && s.watch_every)) : 'not yet — your admin starts it once the mailbox is connected'}</dd></div>
-        <div><dt>Last check</dt><dd>${cron ? `${esc(when(cron.last_run_at))} <span class="ea-ok ${ok ? '' : 'is-bad'}">${ok ? '✓ ok' : esc(cron.last_status || '–')}</span>` : '–'}</dd></div>
+        <div><dt>Last check</dt><dd>${cron ? `${esc(when(s && s.watch_every && new Date(s.updated) > new Date(cron.last_run_at || 0) ? s.updated : cron.last_run_at))} <span class="ea-ok ${ok ? '' : 'is-bad'}">${ok ? '✓ ok' : esc(cron.last_status || '–')}</span>` : '–'}</dd></div>
         <div><dt>Reply drafts</dt><dd>${EA.draft.drafts ? 'On — saved in your <b>Drafts</b> folder, inside the conversation' : 'Off — summary only'}</dd></div>
         <div><dt>Sending</dt><dd>${(EA.data.auto_reply || {}).enabled ? 'Only the automatic reply below' : 'Never — you send every reply yourself'}</dd></div>
       </dl>
       ${s ? `<div class="ea-stats">
         ${tile(m.drafts ?? '–', 'drafts compared', 'Drafts Lisa compares with what you really sent')}
-        ${tile(m.sent ?? '–', 'sent by you', 'Drafts you sent from your mailbox')}
-        ${tile(m.acceptance != null ? m.acceptance + '%' : '–', 'used as is or edited', 'Sent drafts that were not rewritten')}
-        ${tile(duration(m.p95_s), 'until the draft is ready', 'Counted in working hours only (Lisa checks mail 6:00–21:00): 95 % of drafts are ready within this time')}
+        ${tile(m.sent ?? '–', 'answered by you', 'Emails with a Lisa draft that you answered, with or without using the draft')}
+        ${tile(m.acceptance != null ? m.acceptance + '%' : '–', 'draft used', 'Your reply was at least partly like the draft (as is or edited)')}
+        ${tile(duration(m.p50_s ?? m.p95_s), 'usual wait for a draft', `Counted in working hours only. 95 % of drafts are ready within ${duration(m.p95_s)}.`)}
       </div>` : ''}
       ${sentNote ? `<span class="ea-muted">${sentNote}</span>` : ''}
       ${paused ? '<span class="ea-muted">Paused: Lisa does not read this mailbox at all until you resume. Mail that arrives meanwhile is left alone.</span>' : ''}
@@ -391,7 +392,7 @@
     return `<div class="ea-card"><div class="ea-auto-head"><strong>💶 Invoices to pay (${list.length})</strong>
         <span class="ea-muted" style="margin-left:auto">read from the email and its PDF</span></div>
       <ul class="ea-inv">${list.map(row).join('')}</ul>
-      <span class="ea-muted">Check each one against the original before paying. Lisa never pays and never marks anything as paid.</span></div>`;
+      <span class="ea-muted">Check each one against the original before paying. Paid? Close its ClickUp task and it leaves this list. Lisa never pays and never marks anything as paid.</span></div>`;
   }
 
   function statusView() {
@@ -404,7 +405,7 @@
     const waitList = waiting.length ? `<div class="ea-card"><strong>Waiting for your reply (${waiting.length})</strong>
         <ul class="ea-wait">${waiting.map((v) => `<li>${prio(v.priority)} <b>${esc(v.from)}</b> — ${esc(v.subject)}
           <span class="ea-muted">· ${v.status === 'draft' ? 'draft ready' : 'needs your answer'}${v.due ? ` · due ${esc(v.due)}` : ''}</span></li>`).join('')}</ul>
-        <span class="ea-muted">Leaves the list as soon as you reply. Every morning this list also comes as a chat message.</span></div>`
+        <span class="ea-muted">Leaves the list when you or a colleague replies in the same conversation, when you delete the email, or after 7 days (30 days if someone asks us to delete their data). Every morning this list also comes as a chat message.</span></div>`
       : (s ? '<p class="ea-muted">Nothing is waiting for your reply. ✅</p>' : '');
     const rows = (s && s.log ? [...s.log].reverse() : []).map((it) => `<tr><td>${esc(it.at)}</td><td>${esc(it.from)}</td>
       <td>${esc(it.subject)}</td><td>${esc(it.category)}${it.why ? `<div class="ea-muted">${esc(it.why)}</div>` : ''}</td><td>${prio(it.priority)}</td><td>${esc(it.status)}${it.latency_s != null ? ` <span class="ea-muted">(${esc(it.latency_s)} s)</span>` : ''}${/^https:\/\//.test(it.task_url || '') ? ` <a href="${esc(it.task_url)}" target="_blank" rel="noopener">📌 task</a>` : ''}</td></tr>`).join('');

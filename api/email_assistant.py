@@ -29,6 +29,7 @@ TEXT_FIELDS = ("description", "tone", "address", "greeting", "farewell", "do", "
 LOCKED_KEYS = ("himalaya", "himalaya_config", "account", "model", "watch_seconds", "watch_period", "watch_every",
                "telegram_chats", "timezone", "open_days", "learn_every", "skip_from",
                "webui_url", "review_image", "review_ignore", "review_weekday", "provider_routing",
+               "inbox_first",  # folders never take replies, open or urgent mail (jobs@ sorts by role: false)
                "invoices",  # {"enabled": true}: saving the page must not switch invoice reading off
                "auto_reply")  # auto_reply SENDS mail: set on the server after the owner approved the text, never by the browser  # set on the server (admin or Connect mailbox), never by the browser
 MAX_CATEGORIES, MAX_RULES = 15, 50
@@ -210,7 +211,8 @@ def _auto_reply_status(cfg: dict[str, Any], d: Path) -> dict[str, Any] | None:
         pass
     return {
         "enabled": ar.get("enabled") is True,
-        "sent_total": len(sent),
+        # really sent; auto_replied also remembers people who were answered by hand before and got no automatic reply
+        "sent_total": ((state.get("counts") or {}).get("outcome") or {}).get("auto-replied", len(sent)),
         "sent_today": sum(1 for t in sent.values() if isinstance(t, (int, float)) and t >= day_start),
         "talent_pool": pool[-200:],
         "send_window": ar.get("send_window"),
