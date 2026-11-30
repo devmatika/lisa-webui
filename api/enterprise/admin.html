@@ -216,7 +216,7 @@
     <div class="page-head"><h1>My account</h1><p>Your private assistant. Your chats, memory and connected accounts are visible only to you — administrators cannot read them.</p></div>
     <section class="card" id="getting-started-card">
       <h2>Getting started</h2>
-      <p class="sub">Your private guide: how Lisa works, then connect Google, Microsoft 365 and Telegram when you are ready.</p>
+      <p class="sub">Your private guide: how Lisa works, then connect Google, Microsoft 365, Telegram and Mattermost when you are ready.</p>
       <div id="gs-checklist" class="hint" style="margin:8px 0 12px"></div>
       <div class="actions">
         <a class="btn primary" id="gs-open" href="/?getting_started=1">Open getting started</a>
@@ -236,6 +236,24 @@
         <div class="field" style="flex:0"><button class="btn primary" id="tg-link">Link Telegram</button></div>
       </div>
       <button class="btn danger sm" id="tg-unlink" hidden>This is not my Telegram account — unlink</button>
+    </section>
+    <section class="card">
+      <h2>Mattermost</h2>
+      <p class="sub">Talk to your assistant in Mattermost through the company bot — same private profile as WebUI and Telegram.</p>
+      <div id="mm-status"></div>
+      <ol class="hint" id="mm-steps" style="padding-left:20px;margin:8px 0 12px">
+        <li>In the same browser where you are logged into Mattermost, open a new tab and go to
+          <code>https://YOUR-MATTERMOST-HOST/api/v4/users/me</code>
+          (example: <code>https://mattermost.fusiontrade.at/api/v4/users/me</code>).</li>
+        <li>In the JSON that opens, copy the value of <code>"id"</code> (a long alphanumeric string) and paste it below. That is your Mattermost user id — not your username.</li>
+        <li>Optional: you can also DM the company bot for a pairing code instead.</li>
+      </ol>
+      <div class="fields" id="mm-link-row" style="max-width:560px">
+        <div class="field"><label for="mm-id">Mattermost user id</label><input id="mm-id" maxlength="64" autocomplete="off" inputmode="text" placeholder="e.g. 3uo8dkh1p7g1mfk49ear5fzs5c"></div>
+        <div class="field"><label for="mm-code">Pairing code (optional)</label><input id="mm-code" maxlength="12" autocomplete="off" inputmode="text"></div>
+        <div class="field" style="flex:0"><button class="btn primary" id="mm-link">Link Mattermost</button></div>
+      </div>
+      <button class="btn danger sm" id="mm-unlink" hidden>This is not my Mattermost account — unlink</button>
     </section>
     <section class="card" id="integrations" hidden>
       <h2>Connected accounts</h2>
@@ -492,7 +510,7 @@
       </ol>
       <h3>How shared tools work</h3>
       <ul>
-        <li><b>Telegram</b>: one company bot; each person links their own Telegram and gets their own private chat.</li>
+        <li><b>Telegram / Mattermost</b>: one company bot each; every person links their own account and gets their own private assistant (same profile as WebUI).</li>
         <li><b>Google</b>: the company provides the sign-in app; each person connects their own Google account.</li>
         <li><b>Microsoft 365 / Outlook</b>: one company app; each person can add only their own work mailbox, shared mailboxes only an administrator can add.</li>
         <li><b>E-mail</b>: each person adds as many accounts as they like (Gmail via Google sign-in, Microsoft 365, any other provider via IMAP). Passwords stay in Lisa's server, never in anyone's assistant, and Lisa checks on every request which mailboxes a person may use.</li>
@@ -549,7 +567,7 @@
     document.querySelectorAll(`#${id} [data-need]`).forEach((el) => { el.hidden = !can(el.dataset.need); });
     window.scrollTo(0, 0);
     ({ users: loadUsers, roles: loadRoles, audit: loadAudit, knowledge: loadKnowledge,
-       account: () => { loadGettingStarted(); loadTelegram(); loadIntegrations(); if (can('integration.email')) loadMail(); } })[id]?.()?.catch?.((e) => toast(e.message, true));
+       account: () => { loadGettingStarted(); loadTelegram(); loadMattermost(); loadIntegrations(); if (can('integration.email')) loadMail(); } })[id]?.()?.catch?.((e) => toast(e.message, true));
   }
 
   async function loadGettingStarted() {
@@ -580,6 +598,24 @@
     toast(r.gateway_restarting ? 'Linked. Lisa on Telegram is ready in about a minute.' : 'Linked.'); $('tg-code').value = ''; loadTelegram();
   });
   $('tg-unlink').onclick = (e) => busy(e.currentTarget, async () => { await api('/api/enterprise/telegram/unlink', {}); toast('Telegram unlinked.'); loadTelegram(); });
+
+  async function loadMattermost() {
+    const s = await api('/api/enterprise/mattermost');
+    $('mm-status').innerHTML = s.linked
+      ? `<span class="badge ok">Linked</span> Mattermost account <b>${esc(s.mattermost_name || s.mattermost_user_id)}</b> <span class="hint">(id ${esc(s.mattermost_user_id)})</span>`
+      : '<span class="badge">Not linked</span>';
+    $('mm-unlink').hidden = !s.linked; $('mm-link-row').hidden = s.linked; $('mm-steps').hidden = s.linked;
+  }
+  $('mm-link').onclick = (e) => busy(e.currentTarget, async () => {
+    const r = await api('/api/enterprise/mattermost/link', {
+      code: $('mm-code').value.trim(),
+      mattermost_user_id: $('mm-id').value.trim(),
+    });
+    toast(r.gateway_restarting ? 'Linked. Lisa on Mattermost is ready in about a minute.' : 'Linked.');
+    $('mm-code').value = ''; $('mm-id').value = ''; loadMattermost();
+  });
+  $('mm-unlink').onclick = (e) => busy(e.currentTarget, async () => { await api('/api/enterprise/mattermost/unlink', {}); toast('Mattermost unlinked.'); loadMattermost(); });
+
   async function loadIntegrations() {
     const s = await api('/api/enterprise/integrations');
     $('integrations').hidden = !(s.google_allowed || s.clickup_allowed);
@@ -1019,7 +1055,8 @@
   async function loadAudit() {
     const o = await api('/api/enterprise/ops');
     const cells = [['Gateway', o.gateway], ['Active people', o.users.active], ['Disabled people', o.users.disabled],
-      ['Open sessions', o.open_sessions], ['Telegram linked', o.telegram_linked], ['Drafts waiting', o.drafts_pending],
+      ['Open sessions', o.open_sessions], ['Telegram linked', o.telegram_linked],
+      ['Mattermost linked', o.mattermost_linked], ['Drafts waiting', o.drafts_pending],
       ['Unanswered (7 days)', o.knowledge_gaps_7d], ['Failed sign-ins (24 h)', o.last_24h.failed_logins],
       ['Throttled sign-ins (24 h)', o.last_24h.throttled_logins], ['Denied requests (24 h)', o.last_24h.denied_requests]];
     $('ops').innerHTML = cells.map(([k, v]) => `<div class="tile"><span>${esc(k)}</span><b>${v === 'ok' ? '<span class="badge ok" style="font-size:14px">ok</span>' : esc(v)}</b></div>`).join('');

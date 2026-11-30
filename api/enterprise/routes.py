@@ -12,7 +12,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from api.enterprise import db as edb
-from api.enterprise import directory, knowledge, provisioner, sessions, sources, telegram
+from api.enterprise import directory, knowledge, mattermost, provisioner, sessions, sources, telegram
 from api.enterprise.directory import Actor, DirectoryError
 from api.enterprise.gate import current_user
 from api.enterprise.models import AuditEvent, Role, User
@@ -274,6 +274,7 @@ def _set_status(handler, body):
             profile = user.hermes_profile
             revoked = sessions.revoke_all(db, user.id) if status == "disabled" else 0
             unlinked = telegram.unlink(db, _actor(handler), user.id) if status == "disabled" else False
+            mm_unlinked = mattermost.unlink(db, _actor(handler), user.id) if status == "disabled" else False
     except DirectoryError as exc:
         return bad(handler, str(exc), 400)
     if profile:  # park first: it cuts every channel at once, the route rewrite follows
@@ -281,14 +282,18 @@ def _set_status(handler, body):
     if unlinked:
         with edb.session() as db:
             telegram.apply(db)
-    else:
+    if mm_unlinked:
+        with edb.session() as db:
+            mattermost.apply(db)
+    if not unlinked and not mm_unlinked:
         try:
             with edb.session() as db:
                 from api.enterprise import identity_mapping
                 identity_mapping.sync(db)
         except Exception:
             logger.exception("Could not sync identity-mapping after status change")
-    return j(handler, {"ok": True, "sessions_revoked": revoked, "telegram_unlinked": unlinked})
+    return j(handler, {"ok": True, "sessions_revoked": revoked, "telegram_unlinked": unlinked,
+                       "mattermost_unlinked": mm_unlinked})
 
 
 def _set_roles(handler, body):
@@ -370,7 +375,7 @@ def _ops(handler, _body):
     from datetime import timedelta
     from sqlalchemy import func
     from api.helpers import j
-    from api.enterprise.models import AuthSession, KnowledgeDraft, KnowledgeGap, TelegramLink, utcnow
+    from api.enterprise.models import AuthSession, KnowledgeDraft, KnowledgeGap, MattermostLink, TelegramLink, utcnow
     now = utcnow()
     day, week = now - timedelta(days=1), now - timedelta(days=7)
 
@@ -386,6 +391,8 @@ def _ops(handler, _body):
             "open_sessions": count(select(func.count()).select_from(AuthSession).where(
                 AuthSession.revoked_at.is_(None), AuthSession.expires_at > now)),
             "telegram_linked": count(select(func.count()).select_from(TelegramLink).where(TelegramLink.revoked_at.is_(None))),
+            "mattermost_linked": count(select(func.count()).select_from(MattermostLink).where(
+                MattermostLink.revoked_at.is_(None))),
             "drafts_pending": count(select(func.count()).select_from(KnowledgeDraft).where(KnowledgeDraft.status == "pending")),
             "knowledge_gaps_7d": count(select(func.count()).select_from(KnowledgeGap).where(KnowledgeGap.at > week)),
             "last_24h": {"failed_logins": events("login.failed"), "throttled_logins": events("login.throttled"),
@@ -437,7 +444,7 @@ def _member_onboarding_mutate(handler, body, action: str):
             connect_onboarding.set_step(u.hermes_profile, str((body or {}).get("step") or ""))
         elif action == "skip":
             step = str((body or {}).get("step") or "")
-            if step not in ("google", "microsoft", "telegram"):
+            if step not in ("google", "microsoft", "telegram", "mattermost"):
                 return bad(handler, "Unknown step to skip", 400)
             connect_onboarding.skip_action(u.hermes_profile, step)
         else:
@@ -635,6 +642,46 @@ def _telegram_unlink(handler, _body):
     if unlinked:
         with edb.session() as db:
             telegram.apply(db)
+    return j(handler, {"ok": True, "unlinked": unlinked})
+
+
+# ── Mattermost (same model as Telegram: one company bot → per-user profile) ─────────────────────
+def _mm_link_view(row) -> dict:
+    return {"linked": row is not None, "mattermost_user_id": row.mattermost_user_id if row else None,
+            "mattermost_name": row.mattermost_name if row else None,
+            "linked_at": row.linked_at.isoformat() if row else None}
+
+
+def _mattermost_status(handler, _body):
+    from api.helpers import j
+    with edb.session() as db:
+        return j(handler, _mm_link_view(mattermost.active_link(db, current_user(handler).user_id)))
+
+
+def _mattermost_link(handler, body):
+    from api.helpers import bad, j
+    try:
+        with edb.session() as db:
+            row = mattermost.link(
+                db, _actor(handler), current_user(handler).user_id,
+                code=str(body.get("code", "")),
+                mattermost_user_id=str(body.get("mattermost_user_id", "")),
+            )
+            view = _mm_link_view(row)
+    except DirectoryError as exc:
+        return bad(handler, str(exc), 400)
+    with edb.session() as db:
+        applied = mattermost.apply(db)
+    return j(handler, {"ok": True, **view, "gateway_restarting": bool(applied.get("routes_changed"))})
+
+
+def _mattermost_unlink(handler, _body):
+    from api.helpers import j
+    with edb.session() as db:
+        unlinked = mattermost.unlink(db, _actor(handler), current_user(handler).user_id)
+    if unlinked:
+        with edb.session() as db:
+            mattermost.apply(db)
     return j(handler, {"ok": True, "unlinked": unlinked})
 
 
@@ -890,6 +937,9 @@ ROUTES = {
     ("GET", "/api/enterprise/telegram"): (_telegram_status, "chat.use"),
     ("POST", "/api/enterprise/telegram/link"): (_telegram_link, "chat.use"),
     ("POST", "/api/enterprise/telegram/unlink"): (_telegram_unlink, "chat.use"),
+    ("GET", "/api/enterprise/mattermost"): (_mattermost_status, "chat.use"),
+    ("POST", "/api/enterprise/mattermost/link"): (_mattermost_link, "chat.use"),
+    ("POST", "/api/enterprise/mattermost/unlink"): (_mattermost_unlink, "chat.use"),
     ("GET", "/api/enterprise/knowledge/areas"): (_k_areas, "knowledge.read"),
     ("GET", "/api/enterprise/knowledge/search"): (_k_search, "knowledge.read"),
     ("GET", "/api/enterprise/knowledge/tree"): (_k_tree, "knowledge.read"),

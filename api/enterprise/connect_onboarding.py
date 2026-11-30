@@ -1,7 +1,7 @@
 """Per-member getting-started wizard (not the operator setup wizard).
 
 Each person gets a private guided tour: what Lisa is for them, how chat / Files /
-Knowledge work, then optional Connect Google, Microsoft 365 mailbox, and Telegram.
+Knowledge work, then optional Connect Google, Microsoft 365 mailbox, Telegram and Mattermost.
 Prefs live in that person's Hermes profile (``lisa-prefs.json``), never in the shared org DB.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from api.enterprise import directory, integrations, mail, mail_backends, provisioner, telegram
+from api.enterprise import directory, integrations, mail, mail_backends, mattermost, provisioner, telegram
 from api.enterprise.directory import DirectoryError
 from api.enterprise.models import utcnow
 from api.enterprise.sessions import SessionUser
@@ -97,6 +97,10 @@ def _telegram_linked(db: Session, user_id: str) -> bool:
     return telegram.active_link(db, user_id) is not None
 
 
+def _mattermost_linked(db: Session, user_id: str) -> bool:
+    return mattermost.active_link(db, user_id) is not None
+
+
 def status(db: Session, user: SessionUser) -> dict:
     """Full member wizard payload for the chat overlay."""
     profile = user.hermes_profile or ""
@@ -116,6 +120,7 @@ def status(db: Session, user: SessionUser) -> dict:
     microsoft_connected = _microsoft_connected(db, user)
 
     telegram_linked = _telegram_linked(db, user.user_id)
+    mattermost_linked = _mattermost_linked(db, user.user_id)
 
     google = {
         "id": "google",
@@ -145,6 +150,14 @@ def status(db: Session, user: SessionUser) -> dict:
         "optional": True,
         "available": True,
     }
+    mm = {
+        "id": "mattermost",
+        "linked": mattermost_linked,
+        "skipped": "mattermost" in skipped,
+        "needed": False,
+        "optional": True,
+        "available": True,
+    }
 
     # Ordered pages the UI walks through.
     pages = [
@@ -159,12 +172,15 @@ def status(db: Session, user: SessionUser) -> dict:
                       "optional": not microsoft_ready})
     pages.append({"id": "telegram", "kind": "action", "title": "Telegram", "desc": "Optional · phone",
                   "optional": True})
+    pages.append({"id": "mattermost", "kind": "action", "title": "Mattermost", "desc": "Optional · team chat",
+                  "optional": True})
     pages.append({"id": "finish", "kind": "info", "title": "You're set", "desc": "Start chatting"})
 
     action_done = {
         "google": google_connected or "google" in skipped or not google_allowed,
         "microsoft": microsoft_connected or "microsoft" in skipped or not email_allowed,
         "telegram": telegram_linked or "telegram" in skipped,
+        "mattermost": mattermost_linked or "mattermost" in skipped,
     }
     for p in pages:
         if p["kind"] == "info":
@@ -203,6 +219,12 @@ def status(db: Session, user: SessionUser) -> dict:
         checklist.append(_check("Telegram", status="skipped", detail="Optional — skipped"))
     else:
         checklist.append(_check("Telegram", status="todo", detail="Optional — link from your phone"))
+    if mattermost_linked:
+        checklist.append(_check("Mattermost", status="done", detail="Linked"))
+    elif "mattermost" in skipped:
+        checklist.append(_check("Mattermost", status="skipped", detail="Optional — skipped"))
+    else:
+        checklist.append(_check("Mattermost", status="todo", detail="Optional — link your team chat"))
 
     return {
         "show": show,
@@ -218,6 +240,7 @@ def status(db: Session, user: SessionUser) -> dict:
         "google": google,
         "microsoft": microsoft,
         "telegram": tg,
+        "mattermost": mm,
         "checklist": checklist,
         "company": {"google_ready": google_ready, "microsoft_ready": microsoft_ready},
         "progress": {

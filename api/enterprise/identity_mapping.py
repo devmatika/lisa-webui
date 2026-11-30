@@ -1,12 +1,12 @@
-"""Organisation-wide people directory for ClickUp / Telegram / meetings / briefings.
+"""Organisation-wide people directory for ClickUp / Telegram / Mattermost / meetings / briefings.
 
 Source of truth: ``{HERMES_HOME}/config/identity-mapping.json`` (the default / root home the
 setup wizard edits). Each assistant profile also needs a copy under
 ``profiles/<name>/config/`` — skills and plugins resolve the file relative to that profile's
 ``HERMES_HOME``, not the organisation root.
 
-``sync(db)`` upserts active Lisa users by e-mail (Telegram ids from active links win) while
-preserving ClickUp ids, aliases, roles, extra e-mails, and people who have no Lisa login.
+``sync(db)`` upserts active Lisa users by e-mail (Telegram / Mattermost ids from active links win)
+while preserving ClickUp ids, aliases, roles, extra e-mails, and people who have no Lisa login.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from api.enterprise import provisioner
-from api.enterprise.models import TelegramLink, User
+from api.enterprise.models import MattermostLink, TelegramLink, User
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,22 @@ def _active_telegram_links(db) -> dict[str, str]:
     return {lnk.user_id: lnk.telegram_user_id for lnk, _ in rows}
 
 
-def merge_users(existing: dict, users: list[User], linked: dict[str, str]) -> dict:
+def _active_mattermost_links(db) -> dict[str, str]:
+    rows = db.execute(
+        select(MattermostLink, User)
+        .join(User, User.id == MattermostLink.user_id)
+        .where(MattermostLink.revoked_at.is_(None), User.status == "active")
+    )
+    return {lnk.user_id: lnk.mattermost_user_id for lnk, _ in rows}
+
+
+def merge_users(
+    existing: dict,
+    users: list[User],
+    linked: dict[str, str],
+    mattermost_linked: dict[str, str] | None = None,
+) -> dict:
+    mm_linked = mattermost_linked or {}
     by_email: dict[str, dict] = {}
     for person in existing.get("people") or []:
         for email in person_emails(person):
@@ -124,6 +139,15 @@ def merge_users(existing: dict, users: list[User], linked: dict[str, str]) -> di
         else:
             person.pop("telegram", None)
 
+        mm = dict(person["mattermost"]) if isinstance(person.get("mattermost"), dict) else {}
+        if user.id in mm_linked:
+            mm["user_id"] = mm_linked[user.id]
+            person["mattermost"] = mm
+        elif mm:
+            person["mattermost"] = mm
+        else:
+            person.pop("mattermost", None)
+
         people.append(person)
 
     for person in existing.get("people") or []:
@@ -163,7 +187,9 @@ def sync(db, root: Path | None = None) -> dict:
     out = mapping_path(root)
     existing = load(out)
     users = list(db.scalars(select(User).where(User.status == "active").order_by(User.email)))
-    payload = merge_users(existing, users, _active_telegram_links(db))
+    payload = merge_users(
+        existing, users, _active_telegram_links(db), _active_mattermost_links(db)
+    )
     publish(payload, root)
     return payload
 

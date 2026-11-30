@@ -310,6 +310,31 @@
     }
   }
 
+  async function linkMattermost() {
+    const idIn = document.getElementById('memberObMmId');
+    const codeIn = document.getElementById('memberObMmCode');
+    const mattermost_user_id = (idIn && idIn.value || '').trim();
+    const code = (codeIn && codeIn.value || '').trim();
+    if (!mattermost_user_id && !code) {
+      toast('Paste your Mattermost user id, or a pairing code from the bot.');
+      return;
+    }
+    if (BUSY) return;
+    BUSY = true;
+    try {
+      const r = await api('/api/enterprise/mattermost/link', {
+        method: 'POST', body: { mattermost_user_id, code },
+      });
+      await refresh();
+      BUSY = false;
+      toast(r.gateway_restarting ? 'Linked. Mattermost is ready in about a minute.' : 'Mattermost linked.');
+      go(PAGE_IDX + 1);
+    } catch (err) {
+      BUSY = false;
+      toast(err.message || 'Could not link Mattermost');
+    }
+  }
+
   function stepDot(p) {
     if (p.kind !== 'action') return '';
     if (p.done) return '<span class="member-ob-dot ok">✓</span>';
@@ -356,7 +381,7 @@
       <p class="onboarding-copy"><b>${b}</b> is your private work assistant. Chats, memory and connected accounts stay in your profile — colleagues and administrators cannot read them.</p>
       <ul class="member-ob-list">
         <li>Ask questions in chat like a helpful colleague.</li>
-        <li>Connect <b>your</b> Google, Microsoft or Telegram when you are ready.</li>
+        <li>Connect <b>your</b> Google, Microsoft, Telegram or Mattermost when you are ready.</li>
         <li>Reopen this guide anytime: <b>My account → Getting started</b>.</li>
       </ul>
     </div>`;
@@ -369,7 +394,7 @@
       <div class="member-ob-check"><strong>Chat</strong><span>Everyday questions, drafts and follow-ups. Your history stays private.</span></div>
       <div class="member-ob-check"><strong>Files &amp; Resources</strong><span>Uploads from this chat. With Google connected, browse your Drive (including Shared drives) from Files.</span></div>
       <div class="member-ob-check"><strong>Company knowledge</strong><span>Answers from areas your role may read — one shared company vault.</span></div>
-      <div class="member-ob-check"><strong>My account</strong><span>Telegram, Google, e-mail and sign-out. Open from the Organization / My account menu.</span></div>
+      <div class="member-ob-check"><strong>My account</strong><span>Telegram, Mattermost, Google, e-mail and sign-out. Open from the Organization / My account menu.</span></div>
     </div>`;
   }
 
@@ -437,6 +462,31 @@
       </div></div>`;
   }
 
+  function bodyMattermost() {
+    const m = DATA.mattermost || {};
+    if (m.linked) {
+      return `<div><h3 style="margin:0 0 8px">Mattermost</h3>
+        <div class="member-ob-check ok"><strong>Linked</strong><span>You can talk to your assistant in Mattermost.</span></div></div>`;
+    }
+    return `<div><h3 style="margin:0 0 8px">Link Mattermost <span class="member-ob-badge opt">optional</span></h3>
+      <p class="onboarding-copy">Same private assistant as WebUI — through the company Mattermost bot.</p>
+      <ol class="member-ob-list">
+        <li>While logged into Mattermost, open a new tab:
+          <code>https://YOUR-MATTERMOST-HOST/api/v4/users/me</code>
+          (e.g. <code>https://mattermost.fusiontrade.at/api/v4/users/me</code>).</li>
+        <li>Copy the <code>"id"</code> field from the JSON and paste it below (not your username).</li>
+        <li>Optional: DM the company bot for a pairing code instead.</li>
+      </ol>
+      <label class="member-ob-field"><span>Mattermost user id</span>
+        <input id="memberObMmId" maxlength="64" autocomplete="off" inputmode="text" placeholder="e.g. 3uo8dkh1p7g1mfk49ear5fzs5c"></label>
+      <label class="member-ob-field"><span>Pairing code (optional)</span>
+        <input id="memberObMmCode" maxlength="12" autocomplete="off" inputmode="text"></label>
+      <div class="member-ob-actions">
+        <button type="button" class="sm-btn member-ob-cta" id="memberObMm">Link Mattermost</button>
+        <button type="button" class="sm-btn" id="memberObSkip" style="opacity:.75">Skip for now</button>
+      </div></div>`;
+  }
+
   function checklistHtml() {
     const items = (DATA && DATA.checklist) || [];
     if (!items.length) return '';
@@ -466,7 +516,8 @@
     const id = p ? p.id : 'welcome';
     const renderers = {
       welcome: bodyWelcome, basics: bodyBasics, google: bodyGoogle,
-      microsoft: bodyMicrosoft, telegram: bodyTelegram, finish: bodyFinish,
+      microsoft: bodyMicrosoft, telegram: bodyTelegram, mattermost: bodyMattermost,
+      finish: bodyFinish,
     };
     body.innerHTML = (renderers[id] || bodyWelcome)();
     if (backBtn) backBtn.style.display = PAGE_IDX === 0 ? 'none' : '';
@@ -484,6 +535,12 @@
     if (tg) tg.addEventListener('click', linkTelegram);
     const tgIn = document.getElementById('memberObTgCode');
     if (tgIn) tgIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') linkTelegram(); });
+    const mm = document.getElementById('memberObMm');
+    if (mm) mm.addEventListener('click', linkMattermost);
+    const mmIn = document.getElementById('memberObMmId');
+    if (mmIn) mmIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') linkMattermost(); });
+    const mmCode = document.getElementById('memberObMmCode');
+    if (mmCode) mmCode.addEventListener('keydown', (e) => { if (e.key === 'Enter') linkMattermost(); });
   }
 
   function go(idx) {

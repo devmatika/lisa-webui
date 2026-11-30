@@ -25,14 +25,15 @@ import yaml
 
 logger = logging.getLogger(__name__)
 
-SURFACES = ("cli", "telegram", "api_server")
+SURFACES = ("cli", "telegram", "mattermost", "api_server")
 # Bump when what a profile gets changes (new tools, settings): on the next start Lisa rebuilds every
 # assistant once, so an upgrade needs no "Apply" in the setup wizard. 2 = mail tools;
 # 3 = Staff/Manager/Admin default Google + Outlook plugins after grant release;
 # 4 = companion approval plugins + copy approvals/persona from the organisation template.
 # 5 = seed SOUL/MEMORY/skills from the company profile (LISA_COMPANY_PROFILE, default matika).
 # 6 = Google Calendar/Docs/Sheets create capabilities with integration.google (Drive upload still drive_write).
-PROFILE_LAYOUT = 6
+# 7 = Mattermost surface (per-user profile_routes like Telegram).
+PROFILE_LAYOUT = 7
 FRONT_DESK = "front-desk"
 PLUGIN_SOURCE = Path("/opt/lisa/plugins")  # mounted read-only by the Lisa stack
 REQUIRED_PLUGINS = ("org-authz",)
@@ -419,14 +420,44 @@ def _build(name: str, toolsets: list[str], *, owner: str, integrations: list[str
     rescan()
 
 
+GATEWAY_RESTART_REQUEST = ".lisa-gateway-restart-request"
+
+
+def _request_gateway_restart_fallback(root) -> None:
+    """Ask the host watcher to ``docker restart hermes`` if pause-for-update sticks in draining.
+
+    On this Docker/s6 stack, ``pause-for-update`` often leaves the gateway in ``draining`` forever
+    (Mattermost/Telegram then answer ``runtime_draining``). The host cron
+    ``lisa-gateway-watch.sh`` restarts the container when this stamp is present.
+    """
+    try:
+        path = root / GATEWAY_RESTART_REQUEST
+        path.write_text(f"{utcnow_iso()}\n")
+        path.chmod(0o600)
+    except Exception:
+        logger.warning("Could not write gateway restart request stamp", exc_info=True)
+
+
+def utcnow_iso() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()
+
+
 def restart_gateway() -> dict | None:
-    """Graceful gateway restart (drains running turns; the supervisor starts it again) so it reads
-    new Telegram routes. Uses the control socket, so Lisa never needs the Docker socket."""
+    """Graceful gateway restart so it re-reads allowlists / profile_routes.
+
+    Asks the gateway to drain via the control socket, then stamps a fallback file so a host
+    watcher can force-restart the container if draining never finishes (common on the Matika
+    Docker multiplex stack — otherwise Mattermost keeps returning ``runtime_draining``).
+    """
+    root = root_home()
+    _request_gateway_restart_fallback(root)
     try:
         from gateway.control_socket import pause_gateway_for_update
-        return pause_gateway_for_update(root_home())
+        return pause_gateway_for_update(root)
     except Exception:
-        logger.warning("Gateway restart request failed; routes apply on the next gateway restart", exc_info=True)
+        logger.warning("Gateway restart request failed; host watcher / next restart will apply routes",
+                       exc_info=True)
         return None
 
 

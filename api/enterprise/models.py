@@ -137,6 +137,21 @@ class TelegramLink(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class MattermostLink(Base):
+    """A verified Mattermost account (immutable user id) linked to one Lisa user.
+
+    Same shape as :class:`TelegramLink`: one company bot, each employee routed to their own
+    Hermes profile via ``gateway.profile_routes``.
+    """
+    __tablename__ = "mattermost_links"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    mattermost_user_id: Mapped[str] = mapped_column(String(64), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    mattermost_name: Mapped[str] = mapped_column(String(200), default="")
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class KnowledgeArea(Base):
     """A top-level folder of the company vault. Access comes only from ``area_grants``."""
     __tablename__ = "knowledge_areas"
@@ -237,5 +252,7 @@ class MailGrant(Base):
 
 
 __all__ = ["Base", "Organization", "Department", "Role", "RolePermission", "RoleTemplate", "User",
-           "UserRole", "AuthSession", "OneTimeToken", "LoginAttempt", "AuditEvent", "TelegramLink", "KnowledgeArea", "AreaGrant", "KnowledgeDraft", "KnowledgeGap", "KnowledgeSource", "MailAccount", "MailGrant",
+           "UserRole", "AuthSession", "OneTimeToken", "LoginAttempt", "AuditEvent", "TelegramLink",
+           "MattermostLink", "KnowledgeArea", "AreaGrant", "KnowledgeDraft", "KnowledgeGap",
+           "KnowledgeSource", "MailAccount", "MailGrant",
            "utcnow"]
