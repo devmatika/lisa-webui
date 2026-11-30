@@ -283,14 +283,14 @@
         <pre>${esc(t.replace('{name}', 'Lea').replace('{role}', k.startsWith('de') ? 'als Vibe Coder' : 'the Vibe Coder role'))}</pre></div>`).join('');
     const pool = ar.talent_pool || [];
     return `<div class="ea-card ea-auto ${ar.enabled ? 'is-on' : ''}">
-        <div class="ea-auto-head"><span class="ea-dot" aria-hidden="true"></span><strong>Automatic thank-you</strong>
+        <div class="ea-auto-head"><span class="ea-dot" aria-hidden="true"></span><strong>Automatic reply to applicants</strong>
           <button class="ea-toggle ${ar.enabled ? 'is-on' : ''}" role="switch" aria-checked="${ar.enabled}"
-            data-ea-auto="${ar.enabled ? '0' : '1'}" aria-label="Automatic thank-you"><span></span>${ar.enabled ? 'On' : 'Off'}</button></div>
+            data-ea-auto="${ar.enabled ? '0' : '1'}" aria-label="Automatic reply to applicants"><span></span>${ar.enabled ? 'On' : 'Off'}</button></div>
         <p class="ea-muted">${ar.enabled
-          ? `Every new application gets a short, personal thank-you from you, in the applicant's language, as a reply in the same thread. Sent ${esc(dd)}${esc(hh)}, at most ${esc(ar.max_per_hour)} per hour.`
+          ? `Every new application gets the approved email below, in the applicant's language, as a reply in the same thread. Check the text before you post a new job. Sent ${esc(dd)}${esc(hh)}, at most ${esc(ar.max_per_hour)} per hour.`
           : 'Off — nothing is sent. Switch it on when you are happy with the email below.'}</p>
         <div class="ea-stats">
-          <div><b>${esc(ar.sent_total)}</b><span>thanked</span></div>
+          <div><b>${esc(ar.sent_total)}</b><span>answered</span></div>
           <div><b>${esc(ar.sent_today)}</b><span>today</span></div>
           <div><b>${esc(pool.length)}</b><span>talent pool</span></div>
         </div>
@@ -318,7 +318,7 @@
         ${tile(total, 'emails sorted', 'Every email Lisa looked at')}
         ${tile(o['draft'], 'drafts written', 'Reply drafts in your Drafts folder')}
         ${tile(o['auto-replied'], 'answered automatically', 'Sent with the approved automatic reply')}
-        ${tile(o['needs you'], 'need you', 'Lisa could not write a reply: your answer is needed')}
+        ${tile(o['needs you'], 'left to you', 'Since setup: needed a reply, but Lisa wrote no draft. What is open now is listed below.')}
         ${tile(o['newsletter / automatic'], 'newsletters & automatic', 'Newsletters, notifications, marketing')}
         ${tile(s.tasks_total, 'ClickUp tasks', 'Tasks Lisa created for important emails')}
       </div>
@@ -336,8 +336,10 @@
     const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     return d.toDateString() === today.toDateString() ? `today ${t}` : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${t}`;
   }
-  function cronHuman(expr) {  // "0 6-21 * * *" -> "every hour, 6:00–21:00"
+  function cronHuman(expr, watch) {  // "0 6-21 * * *" -> "every hour, 6:00–21:00"; watch = seconds between checks in a run
     const m = /^0 (\d+)-(\d+) \* \* \*$/.exec(String(expr || '').trim());
+    const min = Math.max(1, Math.round((watch || 0) / 60));
+    if (m && watch) return `about every ${min === 1 ? 'minute' : `${min} minutes`}, ${m[1]}:00–${Number(m[2]) + 1}:00`;
     if (m) return `every hour, ${m[1]}:00–${m[2]}:00`;
     if (/^0 \* \* \* \*$/.test(String(expr || '').trim())) return 'every hour';
     return expr || '';
@@ -361,13 +363,13 @@
         <button class="sm-btn ea-pausebtn" data-ea-pause="${paused ? '0' : '1'}"
           title="${paused ? 'Lisa reads this mailbox again' : 'Emergency stop: Lisa stops reading this mailbox immediately'}">${paused ? '▶ Resume' : '⏸ Pause'}</button></div>
       <dl class="ea-facts">
-        <div><dt>Checks mail</dt><dd>${cron ? esc(cronHuman(cron.schedule)) : 'not yet — your admin starts it once the mailbox is connected'}</dd></div>
+        <div><dt>Checks mail</dt><dd>${cron ? esc(cronHuman(cron.schedule, s && s.watch_every)) : 'not yet — your admin starts it once the mailbox is connected'}</dd></div>
         <div><dt>Last check</dt><dd>${cron ? `${esc(when(cron.last_run_at))} <span class="ea-ok ${ok ? '' : 'is-bad'}">${ok ? '✓ ok' : esc(cron.last_status || '–')}</span>` : '–'}</dd></div>
         <div><dt>Reply drafts</dt><dd>${EA.draft.drafts ? 'On — saved in your <b>Drafts</b> folder, inside the conversation' : 'Off — summary only'}</dd></div>
-        <div><dt>Sending</dt><dd>${(EA.data.auto_reply || {}).enabled ? 'Only the automatic thank-you below' : 'Never — you send every reply yourself'}</dd></div>
+        <div><dt>Sending</dt><dd>${(EA.data.auto_reply || {}).enabled ? 'Only the automatic reply below' : 'Never — you send every reply yourself'}</dd></div>
       </dl>
       ${s ? `<div class="ea-stats">
-        ${tile(m.drafts ?? '–', 'drafts written', 'Reply drafts Lisa saved')}
+        ${tile(m.drafts ?? '–', 'drafts compared', 'Drafts Lisa compares with what you really sent')}
         ${tile(m.sent ?? '–', 'sent by you', 'Drafts you sent from your mailbox')}
         ${tile(m.acceptance != null ? m.acceptance + '%' : '–', 'used as is or edited', 'Sent drafts that were not rewritten')}
         ${tile(duration(m.p95_s), 'until the draft is ready', 'Counted in working hours only (Lisa checks mail 6:00–21:00): 95 % of drafts are ready within this time')}
@@ -551,11 +553,11 @@
     }
     if (ds.eaAuto !== undefined) {  // the owner's on/off switch for the automatic thank-you
       const on = ds.eaAuto === '1';
-      if (on && !confirm('Turn on the automatic thank-you? New applications will get the email shown below, sent from this mailbox.')) return;
+      if (on && !confirm('Turn on the automatic reply? New applications will get the email shown below, sent from this mailbox.')) return;
       try {
         EA.data = await api('/api/email-assistant/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'auto_reply', box: EA.box, enabled: on }) });
-        render(true); notice(on ? 'Automatic thank-you is on.' : 'Automatic thank-you is off. Nothing is sent.', false);
+        render(true); notice(on ? 'The automatic reply is on.' : 'The automatic reply is off. Nothing is sent.', false);
       } catch (err) { notice((err && err.message) || 'Could not change it.', true); }
       return;
     }

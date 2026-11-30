@@ -29,6 +29,7 @@ TEXT_FIELDS = ("description", "tone", "address", "greeting", "farewell", "do", "
 LOCKED_KEYS = ("himalaya", "himalaya_config", "account", "model", "watch_seconds", "watch_period", "watch_every",
                "telegram_chats", "timezone", "open_days", "learn_every", "skip_from",
                "webui_url", "review_image", "review_ignore", "review_weekday", "provider_routing",
+               "invoices",  # {"enabled": true}: saving the page must not switch invoice reading off
                "auto_reply")  # auto_reply SENDS mail: set on the server after the owner approved the text, never by the browser  # set on the server (admin or Connect mailbox), never by the browser
 MAX_CATEGORIES, MAX_RULES = 15, 50
 HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")

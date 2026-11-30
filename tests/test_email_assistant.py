@@ -412,3 +412,7 @@ def test_task_age_limit_and_prefix_survive_a_save(home):
     out = ea.validate_config({**good_config(), "tasks": {"enabled": True, "list_id": "1", "max_age_days": 2,
                                                          "name_prefix": "[jobs] "}})["tasks"]
     assert out["max_age_days"] == 2 and out["name_prefix"] == "[jobs]"
+
+
+def test_saving_the_page_keeps_invoice_reading_on():
+    assert "invoices" in ea.LOCKED_KEYS
