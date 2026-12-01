@@ -72,7 +72,7 @@ def _containers(root: Path, now: float) -> list[dict]:
         at, items = float(data["at"]), [c for c in data["containers"] if isinstance(c, dict) and c.get("name")]
     except (OSError, ValueError, KeyError, TypeError):
         return [_row("Other services", "", "Not set up on this server yet (service_versions.py)", True)]
-    rows = [_row(str(c["name"]), c.get("version"), str(c.get("note") or ""), not c.get("running", True)) for c in items]
+    rows = [_row(str(c["name"]), c.get("version"), str(c.get("note") or ""), bool(c.get("problem"))) for c in items]
     if now - at > STALE_S:
         rows.insert(0, _row("Other services", time.strftime("%d.%m. %H:%M", time.localtime(at)),
                             "This list is old: check service_versions.py on the server", True))

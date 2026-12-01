@@ -11,7 +11,7 @@ def rows(tmp_path, **kw):
     return {r["name"]: r for r in v.service_versions(tmp_path, **{**args, **kw})}
 
 
-def containers(tmp_path, at=1000.0, items=({"name": "onyx-api_server-1", "version": "v4.9.0", "running": True},)):
+def containers(tmp_path, at=1000.0, items=({"name": "onyx-api_server-1", "version": "v4.9.0", "problem": False},)):
     (tmp_path / "config").mkdir(exist_ok=True)
     (tmp_path / "config/service-versions.json").write_text(json.dumps({"at": at, "containers": list(items)}))
 
@@ -47,9 +47,10 @@ def test_warns_when_profiles_use_different_email_scripts(tmp_path):
 
 def test_missing_broken_old_or_stopped_is_said_and_never_an_error(tmp_path):
     assert "Not set up" in rows(tmp_path)["Other services"]["note"]
-    containers(tmp_path, at=1.0, items=[{"name": "redis", "version": "7.4", "running": False, "note": "exited"}])
+    containers(tmp_path, at=1.0, items=[{"name": "redis", "version": "7.4", "problem": True, "note": "unhealthy"},
+                                       {"name": "old", "version": "1", "note": "not running"}])
     r = rows(tmp_path, now=99999.0)
-    assert "old" in r["Other services"]["note"] and r["redis"]["warn"]
+    assert "old" in r["Other services"]["note"] and r["redis"]["warn"] and not r["old"]["warn"]
     (tmp_path / "config/service-versions.json").write_text("[broken")
     assert rows(tmp_path)["Other services"]["warn"]
 
