@@ -371,6 +371,7 @@ def _delete_role(handler, body):
 
 def _ops(handler, _body):
     """Operational status for administrators (and for an external monitor polling it)."""
+    import json
     import urllib.request
     from datetime import timedelta
     from sqlalchemy import func
@@ -401,9 +402,31 @@ def _ops(handler, _body):
     try:
         with urllib.request.urlopen(provisioner.gateway_url() + "/health", timeout=3) as r:
             out["gateway"] = "ok" if r.status == 200 else f"http {r.status}"
+            try:
+                running = json.loads(r.read()).get("version")
+            except (ValueError, AttributeError):  # healthy, but no version in the answer
+                running = None
     except OSError as exc:
-        out["gateway"] = f"down ({type(exc).__name__})"
+        out["gateway"], running = f"down ({type(exc).__name__})", None
+    out["versions"] = _versions(running)
     return j(handler, out)
+
+
+def _versions(running):
+    """Every service and its version; a problem here must never hide the status above."""
+    try:
+        from sqlalchemy import text
+        from api.enterprise.versions import service_versions
+        from api.profiles import get_active_hermes_home
+        from api.updates import AGENT_VERSION, WEBUI_VERSION
+        with edb.session() as db:
+            database = db.scalar(text("SHOW server_version")) if db.get_bind().dialect.name == "postgresql" else None
+        home = get_active_hermes_home()
+        root = home.parent.parent if home.parent.name == "profiles" else home
+        return service_versions(root, webui=WEBUI_VERSION, agent=AGENT_VERSION, gateway=running, database=database)
+    except Exception:
+        logger.exception("service versions")
+        return []
 
 
 # ── Integrations (each user connects their own accounts) ─────────────────────────────────────────
