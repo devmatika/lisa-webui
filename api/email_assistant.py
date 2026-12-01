@@ -226,10 +226,25 @@ def _auto_reply_status(cfg: dict[str, Any], d: Path) -> dict[str, Any] | None:
 def _mailbox_status(cfg: dict[str, Any]) -> dict[str, Any]:
     home = get_active_hermes_home()
     toml = home / str(cfg.get("himalaya_config") or "himalaya/config.toml")
-    if not toml.is_file():
+    if not toml.is_file() or _password_missing(home, toml, cfg.get("account")):
         return {"connected": False}
     return {"connected": True, "address": cfg.get("address", ""),
             "via": "wizard" if cfg.get("account") == ACCOUNT else "admin"}
+
+
+def _password_missing(home: Path, toml: Path, account: Any) -> bool:
+    """True when the mailbox reads its password from a variable that is not there (e.g. a profile moved without its
+    .env): the job could never log in, so the page must not say "connected". Any other setup is left alone."""
+    import tomllib
+    try:
+        accounts = tomllib.loads(toml.read_text(encoding="utf-8")).get("accounts", {})
+        acct = accounts.get(account) if account else next((a for a in accounts.values() if a.get("default")),
+                                                          next(iter(accounts.values()), None))
+        command = acct["imap"]["sasl"]["plain"]["password"]["command"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    m = re.fullmatch(r"\s*printenv\s+([A-Z_][A-Z0-9_]*)\s*", command if isinstance(command, str) else " ".join(map(str, command)))
+    return bool(m) and not (_profile_env(home).get(m.group(1)) or os.environ.get(m.group(1)))
 
 
 def _toml_str(value: str) -> str:

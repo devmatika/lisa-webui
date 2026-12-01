@@ -59,7 +59,10 @@
     EA.draft = JSON.parse(JSON.stringify(EA.data.config || {}));
     EA.saved = snap();
     if (!EA.data.configured) {
-      EA.draft = { address: '', name: '', owner: '', facts: '', drafts: false, max_per_run: 8, rules: [],
+      // Start from what an admin already filled in. Dropping it emptied the form, and finishing the wizard then
+      // saved "paused" as off: a paused mailbox would have been read.
+      EA.draft = { address: '', name: '', owner: '', facts: '', max_per_run: 8, rules: [], ...EA.draft,
+                   drafts: false,
                    categories: Object.fromEntries(['customer', 'prospect', 'internal', 'other'].map((k) => [k, { ...EA.data.presets[k] }])) };
       EA.step = 0;
     }

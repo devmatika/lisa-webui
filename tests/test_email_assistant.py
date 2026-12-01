@@ -1,6 +1,7 @@
 """Tests for the Email auto-drafts settings (api.email_assistant)."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -165,7 +166,11 @@ def mailhome(home, monkeypatch):
     b.chmod(0o755)
     env_writes = {}
     import api.providers
-    monkeypatch.setattr(api.providers, "_write_env_file", lambda path, upd: env_writes.update(upd))
+
+    def write_env(path, upd):
+        env_writes.update(upd)
+        (home / ".env").write_text("".join(f"{k}={v}\n" for k, v in env_writes.items()))
+    monkeypatch.setattr(api.providers, "_write_env_file", write_env)
     return home, env_writes
 
 
@@ -419,3 +424,47 @@ def test_task_age_limit_and_prefix_survive_a_save(home):
 
 def test_saving_the_page_keeps_invoice_reading_on():
     assert "invoices" in ea.LOCKED_KEYS and "inbox_first" in ea.LOCKED_KEYS
+
+
+def test_a_mailbox_without_its_password_is_not_shown_as_connected(home, monkeypatch):
+    monkeypatch.delenv("X_MAIL_PASSWORD", raising=False)
+    (home / "himalaya").mkdir(exist_ok=True)
+    toml = home / "himalaya/config.toml"
+    toml.write_text('[accounts.work]\nimap.server = "imaps://h.at:993"\n'
+                    'imap.sasl.plain.password.command = "printenv X_MAIL_PASSWORD"\n')
+    cfg = {"account": "work", "address": "a@h.at"}
+    (home / ".env").write_text("OTHER=1\n")
+    assert ea._mailbox_status(cfg) == {"connected": False}
+    (home / ".env").write_text("X_MAIL_PASSWORD=\n")
+    assert not ea._mailbox_status(cfg)["connected"]  # there, but empty
+    (home / ".env").write_text("X_MAIL_PASSWORD='secret'\n")
+    assert ea._mailbox_status(cfg)["connected"]
+    (home / ".env").write_text("")
+    toml.write_text('[accounts.work]\nimap.sasl.plain.password.command = "pass show mail"\n')
+    assert ea._mailbox_status(cfg)["connected"]  # another password source: not ours to judge
+
+
+def test_setup_form_keeps_what_an_admin_saved_and_stays_blank_for_a_new_mailbox():
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    js = (Path(__file__).parent.parent / "static/email_assistant.js").read_text(encoding="utf-8")
+    load = js[js.index("  async function load() {"):js.index("  async function post(")]
+    script = """
+const presets = Object.fromEntries(["customer", "prospect", "internal", "other"].map((k) => [k, { label: k }]));
+const api = async () => ({ configured: false, presets, config: { name: "Lukas", owner: "o", paused: true, drafts: true, rules: [{ match: "x" }] } });
+const call = api, snap = () => JSON.stringify(EA.draft);
+const EA = { box: null, adding: false };
+""" + load + """
+(async () => {
+  await load(); const saved = EA.draft;
+  EA.adding = true; await load();
+  console.log(JSON.stringify([saved, EA.draft]));
+})();
+"""
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
+    saved, blank = json.loads(out)
+    assert (saved["name"], saved["paused"], saved["drafts"], saved["rules"]) == ("Lukas", True, False, [{"match": "x"}])
+    assert set(saved["categories"]) == {"customer", "prospect", "internal", "other"}
+    assert blank["name"] == "" and blank["rules"] == [] and "paused" not in blank
