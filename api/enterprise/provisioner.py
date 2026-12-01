@@ -68,6 +68,8 @@ SHARED_SKILL_ENV = (
     "TAVILY_API_KEY",
     "FIRECRAWL_API_KEY",
 )
+# Mailbox settings a profile keeps when it is rebuilt: the customer installs, and the e-mail page (its PASS_ENV).
+MAILBOX_ENV_PREFIXES = ("MATIKA_MAIL_", "PROFAX_MAIL_", "EMAIL_ASSISTANT_IMAP_PASSWORD")
 # Integration permission -> plugin, its toolset, the secrets it may receive, per-user settings.
 # A user only ever gets an integration's credentials when one of their roles grants it.
 INTEGRATIONS = {
@@ -379,8 +381,9 @@ def _build(name: str, toolsets: list[str], *, owner: str, integrations: list[str
     own_env = _read_env(home / ".env")
     kept_user_env = {k for i in integrations for k in INTEGRATIONS[i]["user_env"]}
     # Shared company STT + any bot token already on this profile (cron delivery) must survive refresh.
+    # So must the passwords of mailboxes already set up on this profile, or its e-mail job can no longer log in.
     kept_shared = {"PIPECAT_INTERNAL_TOKEN", "TELEGRAM_BOT_TOKEN", "HIMALAYA_CONFIG",
-                   "HIMALAYA_DEFAULT_ACCOUNT"} | {k for k in own_env if k.startswith("MATIKA_MAIL_")}
+                   "HIMALAYA_DEFAULT_ACCOUNT"} | {k for k in own_env if k.startswith(MAILBOX_ENV_PREFIXES)}
     env.update({k: v for k, v in own_env.items() if k in kept_user_env or k in kept_shared})
     company_env = _read_env(company_template_home(root) / ".env")
     if company_env.get("PIPECAT_INTERNAL_TOKEN") and not env.get("PIPECAT_INTERNAL_TOKEN"):

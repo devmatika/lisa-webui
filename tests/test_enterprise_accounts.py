@@ -194,6 +194,24 @@ def test_clickup_token_is_validated_and_stored_only_for_the_user(homes):
     assert integrations.status("u-anna")["clickup"] is False
 
 
+def test_rebuilding_a_profile_keeps_only_its_own_mailbox_passwords(homes, monkeypatch):
+    from api.email_assistant import PASS_ENV
+    from api.enterprise import provisioner
+    monkeypatch.setattr(provisioner, "_install_plugins", lambda home, integ=(): None)
+    monkeypatch.setattr(provisioner, "allowed_tools", lambda ts: [])
+    monkeypatch.setattr(provisioner, "rescan", lambda: None)
+    monkeypatch.setattr(provisioner, "_invalidate_webui_profile_cache", lambda: None)
+    mail = {"MATIKA_MAIL_PASSWORD", "PROFAX_MAIL_CONSTANTIA_PASSWORD", PASS_ENV, PASS_ENV + "_JOBS"}
+    for name in ("u-anna", "u-ben"):
+        (provisioner._home(name)).mkdir(parents=True, exist_ok=True)
+    (provisioner._home("u-anna") / ".env").write_text("".join(f"{k}=pw\n" for k in sorted(mail)) + "OTHER_SECRET=x\n")
+    for name in ("u-anna", "u-ben"):
+        provisioner._build(name, ["memory"], owner=name)
+    anna = provisioner._read_env(provisioner._home("u-anna") / ".env")
+    assert {k for k, v in anna.items() if v == "pw"} == mail and "OTHER_SECRET" not in anna
+    assert not mail & set(provisioner._read_env(provisioner._home("u-ben") / ".env"))
+
+
 def test_removing_a_grant_deletes_the_users_own_credentials(homes, monkeypatch):
     from api.enterprise import integrations, provisioner
     monkeypatch.setattr(provisioner, "_install_plugins", lambda home, integ=(): None)
