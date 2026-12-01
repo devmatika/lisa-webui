@@ -89,10 +89,16 @@ def _native_profile_context_api(profile_home: str | Path):
     context_api = _profile_home_context_api()
     if context_api is None:
         return None
-    try:
-        from hermes_state import _default_db_path  # type: ignore
-    except Exception:  # pragma: no cover - depends on installed hermes-agent
-        return None
+    try:  # Hermes 0.23.2+: the storage interface names the profile's database
+        from persistence_assembly import profile_scope, store_location  # type: ignore
+
+        def _default_db_path():
+            return store_location(profile_scope())
+    except Exception:
+        try:
+            from hermes_state import _default_db_path  # type: ignore
+        except Exception:  # pragma: no cover - depends on installed hermes-agent
+            return None
     if not callable(_default_db_path):
         return None
 

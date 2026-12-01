@@ -31,12 +31,10 @@ from api.session_events import publish_session_list_changed
 # Approval system (optional -- graceful fallback if agent not available)
 try:
     from tools.approval import (
-        submit_pending as _submit_pending_raw,
         approve_session,
         approve_permanent,
         save_permanent_allowlist,
         is_approved,
-        _pending,
         _lock,
         _permanent_approved,
         _gateway_queues,
@@ -45,6 +43,17 @@ try:
         disable_session_yolo,
         is_session_yolo_enabled,
     )
+    # Hermes 0.23.2+ dropped this store (nothing in the agent read it). It is only OUR mirror for the UI, so keep it
+    # here. It must not share the import above: one missing name would swap ALL approval functions for the no-op
+    # fallbacks below, incl. is_approved -> True, without any visible error.
+    try:
+        from tools.approval import submit_pending as _submit_pending_raw, _pending
+    except ImportError:
+        _pending = {}
+
+        def _submit_pending_raw(session_key, approval):
+            with _lock:
+                _pending[session_key] = approval
 except ImportError:
     _submit_pending_raw = lambda *a, **k: None
     approve_session = lambda *a, **k: None
