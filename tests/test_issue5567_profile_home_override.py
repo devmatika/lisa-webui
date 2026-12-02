@@ -1054,18 +1054,20 @@ def test_run_agent_streaming_override_helpers_with_concurrent_skills_list_worker
     _baseline_env = os.environ.get("HERMES_HOME")
     _baseline_skill_dir = skills_tool.SKILLS_DIR
     _baseline_skill_home = getattr(skills_tool, "HERMES_HOME", None)
-    _baseline_manager_skill_dir = skill_manager_tool.SKILLS_DIR
+    # Hermes v0.23.5+: skill_manager_tool has no SKILLS_DIR of its own (it uses skills_tool's)
+    _baseline_manager_skill_dir = getattr(skill_manager_tool, "SKILLS_DIR", None)
     _baseline_manager_skill_home = getattr(skill_manager_tool, "HERMES_HOME", None)
 
     # Force deterministic resolution path independent of previous suite side effects.
     skills_tool.SKILLS_DIR = skills_tool._SKILLS_DIR_AT_IMPORT
     if _baseline_skill_home is not None:
         skills_tool.HERMES_HOME = _baseline_skill_home
-    skill_manager_tool.SKILLS_DIR = getattr(
-        skill_manager_tool,
-        "_SKILLS_DIR_AT_IMPORT",
-        _baseline_manager_skill_dir,
-    )
+    if _baseline_manager_skill_dir is not None:
+        skill_manager_tool.SKILLS_DIR = getattr(
+            skill_manager_tool,
+            "_SKILLS_DIR_AT_IMPORT",
+            _baseline_manager_skill_dir,
+        )
     if _baseline_manager_skill_home is not None:
         skill_manager_tool.HERMES_HOME = _baseline_manager_skill_home
     os.environ["HERMES_HOME"] = str(_baseline_skill_home) if _baseline_skill_home else ""
@@ -1131,7 +1133,7 @@ def test_run_agent_streaming_override_helpers_with_concurrent_skills_list_worker
                 _post_reset_overrides["alpha"] = hermes_constants.get_hermes_home_override()
                 _post_reset_skill_dirs["alpha"] = skills_tool.SKILLS_DIR
                 _post_reset_skill_homes["alpha"] = getattr(skills_tool, "HERMES_HOME", None)
-                _post_reset_manager_skill_dirs["alpha"] = skill_manager_tool.SKILLS_DIR
+                _post_reset_manager_skill_dirs["alpha"] = getattr(skill_manager_tool, "SKILLS_DIR", None)
                 _post_reset_manager_skill_homes["alpha"] = getattr(skill_manager_tool, "HERMES_HOME", None)
 
     def _worker_beta() -> None:
@@ -1166,7 +1168,7 @@ def test_run_agent_streaming_override_helpers_with_concurrent_skills_list_worker
                 _post_reset_overrides["beta"] = hermes_constants.get_hermes_home_override()
                 _post_reset_skill_dirs["beta"] = skills_tool.SKILLS_DIR
                 _post_reset_skill_homes["beta"] = getattr(skills_tool, "HERMES_HOME", None)
-                _post_reset_manager_skill_dirs["beta"] = skill_manager_tool.SKILLS_DIR
+                _post_reset_manager_skill_dirs["beta"] = getattr(skill_manager_tool, "SKILLS_DIR", None)
                 _post_reset_manager_skill_homes["beta"] = getattr(skill_manager_tool, "HERMES_HOME", None)
 
     _thread_alpha = threading.Thread(target=_worker_alpha)
@@ -1217,6 +1219,7 @@ def test_run_agent_streaming_override_helpers_with_concurrent_skills_list_worker
         skills_tool.SKILLS_DIR = _baseline_skill_dir
         if _baseline_skill_home is not None:
             skills_tool.HERMES_HOME = _baseline_skill_home
-        skill_manager_tool.SKILLS_DIR = _baseline_manager_skill_dir
+        if _baseline_manager_skill_dir is not None:
+            skill_manager_tool.SKILLS_DIR = _baseline_manager_skill_dir
         if _baseline_manager_skill_home is not None:
             skill_manager_tool.HERMES_HOME = _baseline_manager_skill_home

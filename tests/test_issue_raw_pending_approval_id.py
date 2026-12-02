@@ -48,9 +48,10 @@ from api import routes
 
 try:
     import tools.approval as ta
+    from api import route_approvals as ra
     APPROVAL_AVAILABLE = True
 except ImportError:
-    ta = None
+    ta = ra = None
     APPROVAL_AVAILABLE = False
 
 pytestmark = pytest.mark.skipif(
@@ -111,14 +112,14 @@ def _seed_raw_pending(sid: str, command: str = "rm -rf /tmp/qa-probe-home",
         "description": "recursive delete",
     }
     with ta._lock:
-        ta._pending[sid] = pending
+        ra._pending[sid] = pending
         ta._gateway_queues.pop(sid, None)
     return pending
 
 
 def _cleanup(sid: str):
     with ta._lock:
-        ta._pending.pop(sid, None)
+        ra._pending.pop(sid, None)
         ta._gateway_queues.pop(sid, None)
     with models.LOCK:
         models.SESSIONS.pop(sid, None)

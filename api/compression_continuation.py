@@ -31,12 +31,12 @@ def durable_compression_continuation(session):
     db = None
     sealed = False
     try:
-        from hermes_state import SessionDB
+        from api.hermes_store import open_session_store
 
         path = Path(_resolve_profile_home_for_name(profile)) / "state.db"
         if not path.is_file():
             return False, None
-        db = SessionDB(path, read_only=True)
+        db = open_session_store(path, read_only=True)
         # Establish the complete read API before accepting SQLite authority.
         # Old Agents must retain legacy sidecar recovery, not a sealed null tip.
         for name in ('get_session', 'get_compression_tip'):

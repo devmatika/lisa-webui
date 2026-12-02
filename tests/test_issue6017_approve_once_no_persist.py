@@ -26,6 +26,7 @@ from __future__ import annotations
 import importlib
 import uuid
 
+from api import route_approvals as ra
 from tests.conftest import requires_agent_modules
 
 pytestmark = requires_agent_modules
@@ -44,7 +45,7 @@ def _seed_gateway_entry(ta, sid, pattern_key):
         "description": "recursive delete",
     })
     with ta._lock:
-        ta._pending.pop(sid, None)
+        ra._pending.pop(sid, None)
         ta._gateway_queues.setdefault(sid, []).append(entry)
     return entry
 
@@ -53,7 +54,7 @@ def _cleanup(ta, sid):
     with ta._lock:
         ta._gateway_queues.pop(sid, None)
         ta._session_approved.pop(sid, None)
-        ta._pending.pop(sid, None)
+        ra._pending.pop(sid, None)
 
 
 def test_approve_once_releases_call_but_does_not_persist():

@@ -10,9 +10,10 @@ import pytest
 
 
 def _make_db(tmp_path):
-    hermes_state = pytest.importorskip("hermes_state")
-    SessionDB = hermes_state.SessionDB
-    return SessionDB(db_path=tmp_path / "state.db")
+    pytest.importorskip("hermes_state")
+    from api.hermes_store import open_session_store
+
+    return open_session_store(tmp_path / "state.db")
 
 
 @pytest.mark.requires_agent_modules
@@ -32,9 +33,9 @@ def test_sync_session_title_persists_generated_title(tmp_path, monkeypatch):
 
         state_sync.sync_session_title("sess-gen", "Generated Title", profile="default")
 
-        assert db.get_session_title("sess-gen") == "Generated Title"
+        assert db.get_session("sess-gen")["title"] == "Generated Title"
         # Provenance is the automatic LLM source, not a user rename.
-        assert db.get_session_title_source("sess-gen") == db.TITLE_SOURCE_LLM
+        assert db.get_session("sess-gen")["title_source"] == "llm"
     finally:
         db.close()
 
@@ -49,7 +50,7 @@ def test_sync_session_title_does_not_overwrite_manual_rename(tmp_path, monkeypat
         # Seed a manual rename first — this records `user` provenance.
         db.ensure_session(session_id="sess-manual", source="cli")
         db.set_session_title("sess-manual", "My Manual Name")
-        assert db.get_session_title_source("sess-manual") == db.TITLE_SOURCE_USER
+        assert db.get_session("sess-manual")["title_source"] == "user"
 
         monkeypatch.setattr(
             state_sync,
@@ -60,8 +61,8 @@ def test_sync_session_title_does_not_overwrite_manual_rename(tmp_path, monkeypat
         # A background generation now tries to sync an auto title — must be a no-op.
         state_sync.sync_session_title("sess-manual", "Auto Generated", profile="default")
 
-        assert db.get_session_title("sess-manual") == "My Manual Name"
-        assert db.get_session_title_source("sess-manual") == db.TITLE_SOURCE_USER
+        assert db.get_session("sess-manual")["title"] == "My Manual Name"
+        assert db.get_session("sess-manual")["title_source"] == "user"
     finally:
         db.close()
 
@@ -85,11 +86,7 @@ def test_sync_session_title_preserves_existing_source_on_ensure(tmp_path, monkey
         state_sync.sync_session_title("sess-cli", "Some Title", profile="default")
 
         # INSERT OR IGNORE semantics: the original source is preserved, the title lands.
-        assert db.get_session_title("sess-cli") == "Some Title"
-        with db._lock:
-            row = db._conn.execute(
-                "SELECT source FROM sessions WHERE id = ?", ("sess-cli",)
-            ).fetchone()
-        assert row["source"] == "cli"
+        assert db.get_session("sess-cli")["title"] == "Some Title"
+        assert db.get_session("sess-cli")["source"] == "cli"
     finally:
         db.close()

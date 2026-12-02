@@ -23,6 +23,8 @@ import threading
 from pathlib import Path
 from typing import Optional
 
+from api.hermes_store import open_session_store
+
 logger = logging.getLogger(__name__)
 
 
@@ -49,11 +51,6 @@ def _get_state_db(profile: Optional[str] = None):
     profile cannot be resolved, or the DB is unavailable. Each caller
     is responsible for calling db.close() when done.
     """
-    try:
-        from hermes_state import SessionDB
-    except ImportError:
-        return None
-
     if profile is not None:
         # Explicit-profile path — a resolution failure here MUST NOT
         # silently fall back to HERMES_HOME or the caller's "write to
@@ -104,7 +101,7 @@ def _get_state_db(profile: Optional[str] = None):
         return None
 
     try:
-        return SessionDB(db_path)
+        return open_session_store(db_path)
     except Exception:
         logger.debug("Failed to open state.db")
         return None
@@ -293,7 +290,7 @@ def sync_session_usage(session_id: str, input_tokens: int=0, output_tokens: int=
         # values into state.db. Omitting cache counters makes insights/reporting
         # show false 0% hit rates even when the live stream and sidecar saw warm
         # prefix reads.
-        db.update_token_counts(
+        totals = dict(
             session_id=session_id,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
@@ -302,16 +299,19 @@ def sync_session_usage(session_id: str, input_tokens: int=0, output_tokens: int=
             api_call_count=api_call_count,
             estimated_cost_usd=estimated_cost,
             model=model,
-            absolute=True,
         )
+        if hasattr(db, "update_token_counts"):
+            db.update_token_counts(**totals, absolute=True)
+        else:
+            db.raise_usage_totals(**totals)
         # Update title if we have one, using the public API
         if title:
             try:
                 db.set_session_title(session_id, title)
             except Exception:
                 logger.debug("Failed to sync session title to state.db")
-        # Update message count
-        if message_count is not None:
+        # Update message count (since Hermes v0.23.5 only the store itself counts its messages)
+        if message_count is not None and hasattr(db, "_execute_write"):
             try:
                 def _set_msg_count(conn):
                     conn.execute(

@@ -27,6 +27,7 @@ import api.config as config
 import api.models as models
 import api.state_sync as state_sync
 import api.streaming as streaming
+from api.hermes_store import open_session_store
 from api.models import Session
 
 
@@ -560,9 +561,10 @@ def test_delayed_workspace_sync_skips_a_session_that_no_longer_resolves(monkeypa
 @pytest.mark.requires_agent_modules
 def test_real_session_db_row_gets_workspace(tmp_path):
     hermes_state = pytest.importorskip("hermes_state")
-    db = hermes_state.SessionDB(db_path=tmp_path / "state.db")
+    rows = hermes_state.SessionDB(db_path=tmp_path / "state.db")
+    db = open_session_store(tmp_path / "state.db")
     try:
-        db.create_session(session_id="real", source="webui", model="m", cwd=None)
+        rows.create_session(session_id="real", source="webui", model="m", cwd=None)
         assert state_sync.sync_session_cwd("real", "/home/u/workspace/", db=db) is True
         row = db.get_session("real")
         assert row["cwd"] == "/home/u/workspace"
@@ -570,13 +572,14 @@ def test_real_session_db_row_gets_workspace(tmp_path):
         assert state_sync.sync_session_cwd("missing", "/home/u/workspace", db=db) is False
         assert db.get_session("missing") is None
 
-        db.create_session(session_id="cli-row", source="cli", model="m", cwd="/projects/cli")
+        rows.create_session(session_id="cli-row", source="cli", model="m", cwd="/projects/cli")
         db.update_session_cwd("cli-row", "/projects/cli", git_branch="main", git_repo_root="/projects/cli")
         assert state_sync.sync_session_cwd("cli-row", "/projects/webui", db=db) is False
         cli = db.get_session("cli-row")
         assert (cli["cwd"], cli["git_repo_root"]) == ("/projects/cli", "/projects/cli")
     finally:
         db.close()
+        rows.close()
 
 
 @pytest.fixture
@@ -618,14 +621,16 @@ def test_real_db_trailing_space_workspace_is_recorded_verbatim(tmp_path):
     plain, spaced = tmp_path / "acme", tmp_path / "acme "
     plain.mkdir()
     spaced.mkdir()
-    db = hermes_state.SessionDB(db_path=tmp_path / "state.db")
+    rows = hermes_state.SessionDB(db_path=tmp_path / "state.db")
+    db = open_session_store(tmp_path / "state.db")
     try:
-        db.create_session(session_id="sp", source="webui", model="m", cwd=str(plain))
+        rows.create_session(session_id="sp", source="webui", model="m", cwd=str(plain))
         assert state_sync.sync_session_cwd("sp", str(spaced), db=db) is True
         assert db.get_session("sp")["cwd"] == str(spaced)
         assert state_sync.sync_session_cwd("sp", str(spaced), db=db) is False
     finally:
         db.close()
+        rows.close()
 
 
 @pytest.mark.requires_agent_modules

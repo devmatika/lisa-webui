@@ -125,6 +125,10 @@ def _skill_modules_support_profile_home(profile_home: Path) -> bool:
             return False
 
         if not hasattr(module, 'SKILLS_DIR'):
+            # Hermes v0.23.5+: skill_manager_tool has no path of its own, it uses skills_tool's (checked too).
+            base = sys.modules.get(_SKILL_HOME_MODULES[0])
+            if base is not module and getattr(module, '_skills_dir', None) is getattr(base, '_skills_dir', object()):
+                continue
             logger.debug("Skill capability check: %s missing SKILLS_DIR", module_name)
             return False
 

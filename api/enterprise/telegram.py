@@ -5,8 +5,9 @@ who writes to the bot gets a pairing code; signed in to Lisa, they enter it here
 code yields the immutable numeric Telegram id, which Lisa records against the signed-in user.
 
 Lisa is the source of truth afterwards. ``apply()`` makes the gateway match Postgres:
-  * ``gateway.profile_routes`` in the shared bot's (default) profile: one ``user_id + chat_id``
-    route per active link -> that user's profile, then a catch-all -> ``front-desk`` (no tools, no data)
+  * ``gateway.profile_routes`` in the shared bot's (default) profile: one ``chat_id`` route per active
+    link (the user's private chat) -> that user's profile, then a catch-all -> ``front-desk`` (no tools,
+    no data)
   * ``TELEGRAM_ALLOWED_USERS`` in the shared bot's ``.env`` = the linked, active users. Hermes decides
     authorization for a routed message with the RECEIVING bot's allowlist, so this is the authority.
     Pairing approvals are not: under multiplexing the pairing store consulted is the routed profile's
@@ -97,7 +98,9 @@ def _active_pairs(db) -> list[tuple[TelegramLink, User]]:
 
 
 def desired_routes(pairs) -> list[dict]:
-    routes = [{"name": f"lisa-{lnk.telegram_user_id}", "platform": PLATFORM, "user_id": lnk.telegram_user_id,
+    # Only chat_id: a private chat's id is the user's own id, so it names the same person. A user_id makes
+    # Hermes refuse every scheduled report for that chat (cron targets carry no sender).
+    routes = [{"name": f"lisa-{lnk.telegram_user_id}", "platform": PLATFORM,
                "chat_id": lnk.telegram_user_id, "profile": user.hermes_profile} for lnk, user in pairs]
     routes.append({"name": "lisa-front-desk", "platform": PLATFORM, "profile": FRONT_DESK})
     return routes

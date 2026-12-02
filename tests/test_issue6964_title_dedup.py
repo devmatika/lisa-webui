@@ -13,9 +13,10 @@ import pytest
 
 
 def _make_db(tmp_path):
-    hermes_state = pytest.importorskip("hermes_state")
-    SessionDB = hermes_state.SessionDB
-    return SessionDB(db_path=tmp_path / "state.db")
+    pytest.importorskip("hermes_state")
+    from api.hermes_store import open_session_store
+
+    return open_session_store(tmp_path / "state.db")
 
 
 @pytest.mark.requires_agent_modules
@@ -37,8 +38,8 @@ def test_sync_session_title_dedups_second_session_on_collision(tmp_path, monkeyp
         state_sync.sync_session_title("sess-1", "Same Title", profile="default")
         state_sync.sync_session_title("sess-2", "Same Title", profile="default")
 
-        t1 = db.get_session_title("sess-1")
-        t2 = db.get_session_title("sess-2")
+        t1 = db.get_session("sess-1")["title"]
+        t2 = db.get_session("sess-2")["title"]
         assert t1 == "Same Title"
         # De-duplicated with a lineage suffix -- never left blank.
         assert t2 == "Same Title #2"
@@ -64,8 +65,8 @@ def test_sync_session_title_dedup_handles_numbered_base(tmp_path, monkeypatch):
         state_sync.sync_session_title("sess-1", "Same Title #2", profile="default")
         state_sync.sync_session_title("sess-2", "Same Title #2", profile="default")
 
-        t1 = db.get_session_title("sess-1")
-        t2 = db.get_session_title("sess-2")
+        t1 = db.get_session("sess-1")["title"]
+        t2 = db.get_session("sess-2")["title"]
         assert t1 == "Same Title #2"
         assert t2 == "Same Title #3"
         assert t1 != t2
@@ -89,8 +90,8 @@ def test_sync_session_title_unique_titles_unchanged(tmp_path, monkeypatch):
         state_sync.sync_session_title("sess-a", "Alpha Title", profile="default")
         state_sync.sync_session_title("sess-b", "Beta Title", profile="default")
 
-        assert db.get_session_title("sess-a") == "Alpha Title"
-        assert db.get_session_title("sess-b") == "Beta Title"
+        assert db.get_session("sess-a")["title"] == "Alpha Title"
+        assert db.get_session("sess-b")["title"] == "Beta Title"
     finally:
         db.close()
 
@@ -127,9 +128,9 @@ def test_sync_session_title_dedup_retry_never_clobbers_manual_rename(tmp_path, m
         # name must survive.
         state_sync.sync_session_title("sess-2", "Same Title", profile="default")
 
-        assert db.get_session_title("sess-1") == "Same Title"
+        assert db.get_session("sess-1")["title"] == "Same Title"
         # The manual (user-source) rename is preserved -- never clobbered by
         # either the initial auto-title or the de-dup retry variant.
-        assert db.get_session_title("sess-2") == "My Own Name"
+        assert db.get_session("sess-2")["title"] == "My Own Name"
     finally:
         db.close()

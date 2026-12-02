@@ -145,7 +145,10 @@ def test_real_managed_bootstrap_preserves_named_profile_concurrency(tmp_path):
             assert os.environ["HERMES_HOME"] == str(home)
             assert skills.SKILLS_DIR == skills._SKILLS_DIR_AT_IMPORT == home / "skills", (
                 "Agent skills were imported before WebUI selected the named profile")
-            assert manager.SKILLS_DIR == manager._SKILLS_DIR_AT_IMPORT == home / "skills"
+            if hasattr(manager, "SKILLS_DIR"):
+                assert manager.SKILLS_DIR == manager._SKILLS_DIR_AT_IMPORT == home / "skills"
+            else:  # Hermes v0.23.5+: the manager resolves through skills_tool, checked above
+                assert manager._skills_dir is skills._skills_dir
             assert profiles._skill_modules_support_profile_home(home), "startup disabled dynamic skill resolution"
 
             from api import streaming

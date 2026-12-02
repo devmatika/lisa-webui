@@ -179,6 +179,11 @@ def _install_home(monkeypatch, tmp_path):
     monkeypatch.setattr(profiles, "get_active_hermes_home", lambda: tmp_path)
 
 
+def _remove_retirement_helper(monkeypatch):
+    for name in ("hermes_state_mutation_retirement", "persistence.sqlite.conversation._store.retirement"):
+        monkeypatch.setitem(sys.modules, name, None)  # before and since Hermes v0.23.5
+
+
 def _install_retirement_stub(monkeypatch, fn):
     module = types.ModuleType("hermes_state_mutation_retirement")
     module.retire_sessions = fn
@@ -293,7 +298,7 @@ def test_missing_retirement_helper_fails_closed(tmp_path, monkeypatch):
     finally:
         conn.close()
     _install_home(monkeypatch, tmp_path)
-    monkeypatch.setitem(sys.modules, "hermes_state_mutation_retirement", None)
+    _remove_retirement_helper(monkeypatch)
 
     with pytest.raises(models.SessionDeleteRefused) as excinfo:
         models.delete_cli_session("sid")
@@ -338,7 +343,7 @@ def test_old_schema_without_ledger_deletes(tmp_path, monkeypatch):
         conn.close()
     _install_home(monkeypatch, tmp_path)
     # None makes any import of the helper raise ImportError: proving it is skipped.
-    monkeypatch.setitem(sys.modules, "hermes_state_mutation_retirement", None)
+    _remove_retirement_helper(monkeypatch)
 
     assert models.delete_cli_session("sid") is True
 
@@ -365,7 +370,7 @@ def test_row_free_session_deletes_when_the_helper_is_missing(tmp_path, monkeypat
     finally:
         conn.close()
     _install_home(monkeypatch, tmp_path)
-    monkeypatch.setitem(sys.modules, "hermes_state_mutation_retirement", None)
+    _remove_retirement_helper(monkeypatch)
 
     assert models.delete_cli_session("sid") is True
 
@@ -582,8 +587,17 @@ def test_manifest_failure_rolls_back_the_retirement(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------
 # models-level: real Agent fence (skipped without hermes-agent)
 # --------------------------------------------------------------------------
+def _require_real_fence():
+    import api.models as models
+
+    try:
+        models._agent_retire_sessions()
+    except ImportError:
+        pytest.skip("hermes-agent modules not importable")
+
+
 def test_real_fence_clears_restrict_rows_and_keeps_receipts(tmp_path, monkeypatch):
-    pytest.importorskip("hermes_state_mutation_retirement")
+    _require_real_fence()
     # retire_sessions imports the rest of the Agent lazily; without its
     # dependencies (ruamel via hermes_state_common) the fence cannot run here.
     pytest.importorskip("tools.tool_result_storage")
@@ -633,7 +647,7 @@ def test_real_fence_clears_restrict_rows_and_keeps_receipts(tmp_path, monkeypatc
     ],
 )
 def test_real_fence_refuses_live_work(tmp_path, monkeypatch, seed, status, code):
-    pytest.importorskip("hermes_state_mutation_retirement")
+    _require_real_fence()
     # retire_sessions imports the rest of the Agent lazily; without its
     # dependencies (ruamel via hermes_state_common) the fence cannot run here.
     pytest.importorskip("tools.tool_result_storage")

@@ -131,15 +131,13 @@ def test_session_db_close_is_idempotent():
     import tempfile
 
     with tempfile.TemporaryDirectory() as tmpd:
-        db_path = Path(tmpd) / "test.db"
-        db = SessionDB(db_path=db_path)
-        with db._lock:
-            db._conn.execute("SELECT 1")
-        db.close()
-        assert db._conn is None
-        db.close()
-        assert db._conn is None
-        db.close()
+        from api.hermes_store import session_db_is_open
+
+        db = SessionDB(db_path=Path(tmpd) / "state.db")
+        assert session_db_is_open(db)  # else every reused chat would close a handle still in use
+        for _ in range(3):
+            db.close()
+            assert not session_db_is_open(db)
 
 
 # ── 4: behavioral: adopt helper keeps open handles, closes dead ones ───────

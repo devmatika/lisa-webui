@@ -87,8 +87,7 @@ def test_code_links_the_signed_in_user_and_routes_their_telegram_to_their_profil
     with edb.session() as db:
         result = telegram.apply(db)
     routes = _routes(root)
-    assert {"name": "lisa-111", "platform": "telegram", "user_id": "111", "chat_id": "111",
-            "profile": "u-anna"} in routes
+    assert {"name": "lisa-111", "platform": "telegram", "chat_id": "111", "profile": "u-anna"} in routes
     assert routes[-1] == {"name": "lisa-front-desk", "platform": "telegram", "profile": "front-desk"}
     assert any(r["platform"] == "discord" for r in routes)  # routes Lisa does not own are kept
     assert result["routes_changed"] and restarts == [1]
@@ -128,7 +127,7 @@ def test_a_telegram_account_cannot_be_linked_to_two_users(tg):
             telegram.link(db, Actor(ids["ben"]), ids["ben"], "AGAIN234")
     with edb.session() as db:
         telegram.apply(db)
-    assert [r["profile"] for r in _routes(root) if r.get("user_id") == "111"] == ["u-anna"]
+    assert [r["profile"] for r in _routes(root) if r.get("chat_id") == "111"] == ["u-anna"]
 
 
 def test_unlink_and_disable_remove_route_and_revoke_pairing(tg):

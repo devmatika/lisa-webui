@@ -1,13 +1,21 @@
 """A stale WebUI sidecar must not hide a durable compression continuation."""
 import io
 import json
+import sqlite3
 import subprocess
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from api import routes, profiles
+
+
+def _sql(db, statement, params=()):
+    """Edit the fixture's rows on their own connection: Hermes v0.23.5 has no ``SessionDB._conn``."""
+    with closing(sqlite3.connect(db.test_path)) as conn, conn:
+        conn.execute(statement, params)
 
 
 @pytest.fixture
@@ -18,6 +26,7 @@ def lineage(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(state.__file__).parent))
     SessionDB = state.SessionDB
     db = SessionDB(tmp_path / "state.db")
+    db.test_path = tmp_path / "state.db"
     db.create_session("sealedparent", source="webui")
     db.create_session("idlechild", source="tui", parent_session_id="sealedparent")
     db.append_message("idlechild", "user", "retained task")
@@ -71,11 +80,10 @@ def test_stale_post_rejected_before_workspace_or_worker_mutation(lineage, monkey
 @pytest.mark.parametrize("source", ["desktop", "acp"])
 def test_same_source_local_interactive_lineage_resumes(lineage, monkeypatch, source):
     db, session = lineage
-    db._conn.execute(
+    _sql(db, 
         "UPDATE sessions SET source=? WHERE id IN ('sealedparent', 'idlechild')",
         (source,),
     )
-    db._conn.commit()
 
     assert routes._pre_compression_continuation_session_id(session) == "idlechild"
     _assert_stale_post_rotation(session, monkeypatch, "idlechild")
@@ -87,11 +95,10 @@ def test_same_source_local_interactive_lineage_resumes(lineage, monkeypatch, sou
 )
 def test_noninteractive_lineage_is_not_resumable(lineage, monkeypatch, source):
     db, session = lineage
-    db._conn.execute(
+    _sql(db, 
         "UPDATE sessions SET source=? WHERE id IN ('sealedparent', 'idlechild')",
         (source,),
     )
-    db._conn.commit()
 
     assert routes._pre_compression_continuation_session_id(session) is None
     _assert_stale_post_rotation(session, monkeypatch, None)
@@ -109,33 +116,28 @@ def test_idle_tip_accepts_normal_persistence_without_reopening_parent(lineage):
 @pytest.mark.parametrize("ended_at", [None, 1234.0])
 def test_unknown_or_sealed_terminal_tip_is_not_redirected(lineage, reason, ended_at):
     db, session = lineage
-    db._conn.execute("UPDATE sessions SET end_reason=?, ended_at=? WHERE id='idlechild'", (reason, ended_at))
-    db._conn.commit()
+    _sql(db, "UPDATE sessions SET end_reason=?, ended_at=? WHERE id='idlechild'", (reason, ended_at))
     assert routes._pre_compression_continuation_session_id(session) is None
 
 
 def test_newer_branch_does_not_replace_canonical_continuation(lineage):
     db, session = lineage
     db.create_session("branchchild", source="webui", parent_session_id="sealedparent")
-    db._conn.execute("UPDATE sessions SET message_count=20, model_config=? WHERE id='branchchild'", (json.dumps({'_branched_from': 'sealedparent'}),))
-    db._conn.commit()
+    _sql(db, "UPDATE sessions SET message_count=20, model_config=? WHERE id='branchchild'", (json.dumps({'_branched_from': 'sealedparent'}),))
     assert routes._pre_compression_continuation_session_id(session) == "idlechild"
 
 
 def test_foreign_profile_and_subagent_are_not_redirected(lineage):
     db, session = lineage
-    db._conn.execute("UPDATE sessions SET profile_name='foreign' WHERE id='idlechild'")
-    db._conn.commit()
+    _sql(db, "UPDATE sessions SET profile_name='foreign' WHERE id='idlechild'")
     assert routes._pre_compression_continuation_session_id(session) is None
-    db._conn.execute("UPDATE sessions SET profile_name=NULL, source='subagent' WHERE id='idlechild'")
-    db._conn.commit()
+    _sql(db, "UPDATE sessions SET profile_name=NULL, source='subagent' WHERE id='idlechild'")
     assert routes._pre_compression_continuation_session_id(session) is None
 
 
 def test_noncompressed_parent_and_absent_database_keep_legacy_behavior(lineage, monkeypatch, tmp_path):
     db, session = lineage
-    db._conn.execute("UPDATE sessions SET end_reason='idle_timeout' WHERE id='sealedparent'")
-    db._conn.commit()
+    _sql(db, "UPDATE sessions SET end_reason='idle_timeout' WHERE id='sealedparent'")
     assert routes._pre_compression_continuation_session_id(session) is None
     monkeypatch.setattr(profiles, "_resolve_profile_home_for_name", lambda name: str(tmp_path / 'missing'))
     assert routes._pre_compression_continuation_session_id(session) is None
@@ -165,6 +167,7 @@ def test_older_agent_keeps_sidecar_recovery(tmp_path, monkeypatch, method, kind)
         setattr(OldDB, method, None)
     else:
         setattr(OldDB, method, lambda self, sid, required: None)
+    monkeypatch.setitem(sys.modules, 'persistence_assembly', None)  # an Agent older than v0.23.5
     monkeypatch.setitem(sys.modules, 'hermes_state', SimpleNamespace(SessionDB=OldDB))
     (tmp_path / 'state.db').touch()
     monkeypatch.setattr(profiles, '_resolve_profile_home_for_name', lambda _: str(tmp_path))

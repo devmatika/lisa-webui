@@ -67,6 +67,7 @@ from api.config import (
     _main_model_request_overrides,
     PROCESS_SESSION_INDEX, PROCESS_SESSION_INDEX_LOCK,
 )
+from api.hermes_store import attach_session_db, session_db_is_open
 from api.helpers import (
     redact_session_data,
     scrub_internal_replay_fields,
@@ -8455,8 +8456,15 @@ def _installed_repair_runtime_usable():
     ``SessionDB`` slot) make those reads raise or, worse, silently return mock
     objects that would corrupt row content. Probe the codec's actual contract
     before trusting it: the sentinel prefix must be a real string and a plain
-    string must round-trip unchanged.
+    string must round-trip unchanged. Since v0.23.5 the repair reads the prefix
+    from the storage interface instead, and ``hermes_state`` plays no part.
     """
+    try:
+        from persistence.conversation.messages import CONTENT_JSON_PREFIX
+
+        return isinstance(CONTENT_JSON_PREFIX, str)
+    except ImportError:
+        pass
     try:
         from hermes_state import SessionDB
 
@@ -12939,9 +12947,7 @@ def _session_db_is_open(session_db) -> bool:
     ``append_message`` fail with
     ``'NoneType' object has no attribute 'execute'``.
     """
-    if session_db is None:
-        return False
-    return getattr(session_db, "_conn", None) is not None
+    return session_db_is_open(session_db)
 
 
 def _adopt_session_db_for_cached_agent(agent, new_session_db):
@@ -12985,7 +12991,7 @@ def _adopt_session_db_for_cached_agent(agent, new_session_db):
                 "Failed to close previous session_db handle in adopt helper",
                 exc_info=True,
             )
-    agent._session_db = new_session_db
+    attach_session_db(agent, new_session_db)
     return new_session_db
 
 

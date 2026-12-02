@@ -15494,6 +15494,18 @@ def _has_gateway_runtime_rows(conn, session_ids, tables):
     return False
 
 
+def _agent_retire_sessions():
+    """The installed Agent's deletion fence. v0.23.5 moved it and needs the profile's media folder passed in."""
+    try:
+        from hermes_state_mutation_retirement import retire_sessions
+    except ImportError:
+        from gateway.session_ingress_media import native_inputs_root
+        from persistence.sqlite.conversation._store.retirement import retire_sessions as retire
+
+        return lambda conn, session_ids: retire(conn, session_ids, media_root=str(native_inputs_root()))
+    return retire_sessions
+
+
 def _retire_gateway_runtime_ledger(conn, session_ids, tables):
     """Retire gateway runtime rows with the Agent's own deletion fence.
 
@@ -15515,7 +15527,7 @@ def _retire_gateway_runtime_ledger(conn, session_ids, tables):
             return
         raise SessionDeleteRefused("runtime_ledger_unavailable")
     try:
-        from hermes_state_mutation_retirement import retire_sessions
+        retire_sessions = _agent_retire_sessions()
     except Exception as exc:
         if not _has_gateway_runtime_rows(conn, session_ids, tables):
             logger.warning(

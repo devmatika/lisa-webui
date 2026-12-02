@@ -1128,6 +1128,8 @@ def test_real_core_active_claim_survives_restart_and_retries_after_lease(tmp_pat
             "complete_event_delivery",
             "release_event_delivery",
             "get_durable_delegation",
+            "_connect",  # the test edits the claim directly; Hermes v0.23.5 moved this store
+            "_DB_LOCK",
         )
     ):
         pytest.skip("installed hermes-agent predates durable completion claims")
