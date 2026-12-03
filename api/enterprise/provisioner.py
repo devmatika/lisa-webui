@@ -128,7 +128,10 @@ def _read_env(path: Path) -> dict[str, str]:
         for line in path.read_text().splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 key, value = line.split("=", 1)
-                out[key.strip()] = value.strip()
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                    value = value[1:-1]  # as dotenv reads it: a quoted Microsoft secret failed the login
+                out[key.strip()] = value
     return out
 
 

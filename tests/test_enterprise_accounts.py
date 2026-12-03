@@ -226,3 +226,9 @@ def test_removing_a_grant_deletes_the_users_own_credentials(homes, monkeypatch):
     assert (home / "google_token.json").exists() and integrations.status("u-anna")["clickup"]  # kept while granted
     provisioner._build("u-anna", ["memory"], owner="a", integrations=[], email="anna@ksp.example")
     assert not (home / "google_token.json").exists() and not integrations.status("u-anna")["clickup"]
+
+
+def test_env_values_are_read_without_their_quotes(tmp_path):
+    from api.enterprise import provisioner
+    (tmp_path / ".env").write_text("A='x1'\nB=\"y=2\"\nC=plain\nD=\"\nE='a\"\n")
+    assert provisioner._read_env(tmp_path / ".env") == {"A": "x1", "B": "y=2", "C": "plain", "D": "\"", "E": "'a\""}
