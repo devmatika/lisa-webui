@@ -187,7 +187,20 @@ def _google_plugin_settings(email: str, permissions) -> dict:
     caps["sheets_create"] = True
     caps["drive_upload"] = "integration.google.drive_write" in set(permissions or ())
     settings["capabilities"] = caps
+    style = _company_doc_style()
+    if style:
+        settings["doc_style"] = style
     return settings
+
+
+def _company_doc_style() -> dict:
+    """The organisation's look for new Google Docs (logo, heading colour/font), set once on the company profile."""
+    try:
+        cfg = yaml.safe_load((company_template_home() / "config.yaml").read_text()) or {}
+        style = cfg["plugins"]["entries"]["google-workspace-tools"]["settings"].get("doc_style") or {}
+    except Exception:
+        return {}
+    return {k: str(v) for k, v in style.items() if k in ("logo_url", "heading_color", "heading_font") and v}
 
 
 def render_config(default_cfg: dict, toolsets: list[str], profile_name: str | None = None,

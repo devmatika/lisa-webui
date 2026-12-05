@@ -45,3 +45,15 @@ def test_copied_config_keys_exclude_mcp_servers():
     from api.enterprise.provisioner import COPIED_CONFIG_KEYS
 
     assert "mcp_servers" not in COPIED_CONFIG_KEYS
+
+
+def test_google_settings_take_the_company_doc_style(tmp_path, monkeypatch):
+    from api.enterprise import provisioner
+    (tmp_path / "config.yaml").write_text(
+        "plugins:\n  entries:\n    google-workspace-tools:\n      settings:\n        doc_style:\n"
+        "          logo_url: https://x/logo.png\n          heading_color: '#1f2d7a'\n          other: drop\n")
+    monkeypatch.setattr(provisioner, "company_template_home", lambda root=None: tmp_path)
+    s = provisioner._google_plugin_settings("anna@x.at", ())
+    assert s["doc_style"] == {"logo_url": "https://x/logo.png", "heading_color": "#1f2d7a"}
+    (tmp_path / "config.yaml").write_text("model: x\n")  # no style set -> no key
+    assert "doc_style" not in provisioner._google_plugin_settings("anna@x.at", ())
