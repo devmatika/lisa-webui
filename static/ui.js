@@ -24945,10 +24945,20 @@ function loadHtmlCodeInline(container){
     const header=(pre.previousElementSibling&&pre.previousElementSibling.classList.contains('pre-header'))?pre.previousElementSibling:null;
     const wrap=document.createElement('div');
     wrap.className='html-preview-wrap';
-    wrap.innerHTML=`<div class="html-preview-header"><span>${esc(t('html_sandbox_label'))}</span></div>`;
+    wrap.innerHTML=`<div class="html-preview-header"><span>${esc(t('html_sandbox_label'))}</span><a href="#" class="html-download-link">Download .html ↓</a></div>`;
+    // Download, never open: a blob: URL opened in a tab would run the page in the WebUI origin.
+    wrap.querySelector('.html-download-link').addEventListener('click',ev=>{
+      ev.preventDefault();
+      const title=(src.match(/<title>([^<]{1,80})<\/title>/i)||[])[1]||'page';
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([src],{type:'text/html'}));
+      a.download=title.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'.html';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    });
     const frame=document.createElement('iframe');
     frame.setAttribute('sandbox','allow-scripts');
-    frame.className='html-preview-iframe';
+    frame.className='html-preview-iframe html-preview-iframe--page';
     frame.srcdoc=src;
     wrap.appendChild(frame);
     const details=document.createElement('details');
