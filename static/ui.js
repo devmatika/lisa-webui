@@ -24298,6 +24298,7 @@ function postProcessRenderedMessages(container) {
   loadExcalidrawInline(container);
   loadPdfInline(container);
   loadHtmlInline(container);
+  loadHtmlCodeInline(container);
   renderMermaidBlocks(container);
   renderKatexBlocks(container);
   initTreeViews(container);
@@ -24920,6 +24921,43 @@ function loadHtmlInline(container){
         const errorClass=_mediaPreviewAllowsDownload(errorKey)?'html-preview-fallback':'diff-inline-error';
         el.outerHTML=`<div class="${errorClass}">${fileHtml}<br><span style="color:var(--muted);font-size:12px">${t(errorKey)}</span></div>`;
       });
+  });
+}
+
+// A complete ```html page in an assistant reply renders as the same sandboxed
+// preview as a MEDIA: .html file (profiles without a file tool can only reply
+// inline). Opaque-origin iframe (no allow-same-origin), so page scripts cannot
+// reach the WebUI. Only a closed page (ends with </html>) so a streaming,
+// half-written block stays code.
+function _isFullHtmlPage(src){
+  const s=String(src||'').trim();
+  return /^(<!doctype html|<html[\s>])/i.test(s) && /<\/html>$/i.test(s) && s.length<=256*1024;
+}
+function loadHtmlCodeInline(container){
+  const root=container||document;
+  root.querySelectorAll('pre > code.language-html:not([data-html-preview])').forEach(code=>{
+    code.setAttribute('data-html-preview','1');
+    const row=code.closest('[data-role]');
+    if(row&&row.getAttribute('data-role')!=='assistant') return;
+    const src=code.textContent||'';
+    if(!_isFullHtmlPage(src)) return;
+    const pre=code.parentElement;
+    const header=(pre.previousElementSibling&&pre.previousElementSibling.classList.contains('pre-header'))?pre.previousElementSibling:null;
+    const wrap=document.createElement('div');
+    wrap.className='html-preview-wrap';
+    wrap.innerHTML=`<div class="html-preview-header"><span>${esc(t('html_sandbox_label'))}</span></div>`;
+    const frame=document.createElement('iframe');
+    frame.setAttribute('sandbox','allow-scripts');
+    frame.className='html-preview-iframe';
+    frame.srcdoc=src;
+    wrap.appendChild(frame);
+    const details=document.createElement('details');
+    details.className='html-code-details';
+    details.innerHTML='<summary>Show code</summary>';
+    (header||pre).before(wrap);
+    wrap.after(details);
+    if(header) details.appendChild(header);
+    details.appendChild(pre);
   });
 }
 
