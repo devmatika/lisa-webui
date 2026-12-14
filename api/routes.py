@@ -17818,29 +17818,44 @@ def _resolve_new_session_workspace(body, visible_prev_session_id, profile=None):
         except TypeError:
             return resolve_trusted_workspace(value)
 
+    def _trusted_or_own_root(resolve):
+        # A stale/inherited workspace outside the user's own Lisa root (e.g. a
+        # legacy '/workspace' session from before enterprise scoping) must not
+        # block starting a new chat: fall back to the user's own workspace root.
+        # Enterprise only; self-hosted has no such root and keeps the strict error.
+        try:
+            return resolve()
+        except ValueError:
+            from api.workspace import _enterprise_workspace_root
+            if _enterprise_workspace_root() is None:
+                raise
+            return resolve_trusted_workspace(None, profile=profile)
+
     if (
         body.get("workspace_inherited_from_prev_session") is not True
         or not visible_prev_session_id
     ):
-        return str(_rtw(candidate))
+        return str(_trusted_or_own_root(lambda: _rtw(candidate)))
     try:
         previous_session = get_session(visible_prev_session_id, metadata_only=True)
     except KeyError:
-        return str(_rtw(candidate))
+        return str(_trusted_or_own_root(lambda: _rtw(candidate)))
     if str(getattr(previous_session, "workspace", None) or "") != str(candidate):
-        return str(_rtw(candidate))
-    try:
-        workspace, _recovered = resolve_implicit_workspace_with_recovery(
-            candidate,
-            get_last_workspace,
-            profile=profile,
-        )
-    except TypeError:
-        workspace, _recovered = resolve_implicit_workspace_with_recovery(
-            candidate,
-            get_last_workspace,
-        )
-    return str(workspace)
+        return str(_trusted_or_own_root(lambda: _rtw(candidate)))
+
+    def _recover():
+        try:
+            return resolve_implicit_workspace_with_recovery(
+                candidate,
+                get_last_workspace,
+                profile=profile,
+            )[0]
+        except TypeError:
+            return resolve_implicit_workspace_with_recovery(
+                candidate,
+                get_last_workspace,
+            )[0]
+    return str(_trusted_or_own_root(_recover))
 
 
 def _llm_update_summary(system_prompt: str, user_prompt: str, active_profile: str | None = None) -> str:
